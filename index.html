@@ -9,9 +9,10 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
+<canvas id="view" aria-hidden="true"></canvas>
 <canvas id="road" aria-label="Road seen from above"></canvas>
 <video id="video" playsinline muted autoplay></video>
 <canvas id="cam" width="208" height="208" hidden aria-label="Camera view with your finger marked"></canvas>
@@ -37,7 +38,7 @@
   <p id="note"></p>
 </div></section>
 
-<script src="net.js"></script>
-<script src="game.js"></script>
+<script src="net.js?v=2"></script>
+<script src="game.js?v=2"></script>
 </body>
 </html>

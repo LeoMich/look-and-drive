@@ -4,6 +4,7 @@ const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const LIB=new URL('vendor/',location.href.split('#')[0]).href; // everything the game runs is hosted with it
 let HALF=95, LANE=46;
+const FAR=2300; // how far ahead traffic and obstacles appear: out of sight
 const CARW=34, CARL=62, MAXLEAN=0.87;   // car size, largest car angle (50 degrees)
 const FULL=42, DEAD=5;                            // finger tilt for full lock, and the tilt that still counts as upright
 
@@ -350,7 +351,7 @@ function update(dt,now){
     if(lost)target=0;
     else if(input==='eyes'&&mode==='play'&&gaze!==null){
       // Drive to the spot being looked at, a little ahead of the car, with a gentle pull to the middle of that lane.
-      const ahead=Math.max(190,car.v*.55),mid=roadX(car.y+ahead);let rel=camX+(gaze-W/2)/S-mid;
+      const ahead=Math.max(190,car.v*.55),mid=roadX(car.y+ahead);let rel=camX+(view?view.groundX(gaze,ahead):(gaze-W/2)/S)-mid;
       if(Math.abs(rel)<HALF+15)rel+=(Math.sign(rel)*LANE-rel)*.45;
       target=clamp(Math.atan((mid+rel-car.x)/ahead)/MAXLEAN,-1,1);
     }
@@ -366,7 +367,7 @@ function update(dt,now){
     say(lost?(input==='eyes'?'Look at the screen':'Show your finger'):'');
     car.v+=(want-car.v)*(1-Math.exp(-dt*(want<car.v||boost>.5?4:1.6)));
     car.x+=Math.sin(car.a)*car.v*dt;car.y+=Math.cos(car.a)*car.v*dt;
-    if(!lost)while(nextSpawn<car.y+1100){traffic.push({y:nextSpawn,side:laneFor(nextSpawn),hue:Math.floor(rnd(nextSpawn+5)*3)});nextSpawn+=(input==='eyes'?200:input==='voice'?140:0)+Math.max(300,520-car.y/90,ski()?0:pace*.75)+rnd(nextSpawn+9)*220}
+    if(!lost)while(nextSpawn<car.y+FAR){traffic.push({y:nextSpawn,side:laneFor(nextSpawn),hue:Math.floor(rnd(nextSpawn+5)*3)});nextSpawn+=(input==='eyes'?200:input==='voice'?140:0)+Math.max(300,520-car.y/90,ski()?0:pace*.75)+rnd(nextSpawn+9)*220}
     if(!ski()&&!lost)furnish(pace);
     for(const o of traffic){
       if(!lost)o.y+=85*dt;
@@ -400,8 +401,8 @@ function laneFor(y){const b=blocks.find(b=>Math.abs(meet(y)-b.y)<gapFor());retur
 const fair=(y,side)=>traffic.every(o=>{const m=meet(o.y);return o.fly||(o.side===side?m<y-20||o.y>y:Math.abs(m-y)>gapFor())});
 function furnish(pace){
   // Speed may have changed since an obstacle was placed: while it is still out of sight, drop it if it became unfair.
-  const sight=car.y+H*.74/S+60;blocks=blocks.filter(b=>b.y<sight||fair(b.y,b.side));
-  const y=car.y+1080;
+  const sight=car.y+(view?1400:H*.74/S+60);blocks=blocks.filter(b=>b.y<sight||fair(b.y,b.side));
+  const y=car.y+FAR-20;
   if(y>nextBlock){
     const pick=rnd(y)<.5?-1:1,side=fair(y,pick)?pick:fair(y,-pick)?-pick:0;
     if(side&&pads.every(p=>Math.abs(p.y-y)>240)){
@@ -556,7 +557,27 @@ function raceTick(now,dt){
 
 /* ---------- drawing ---------- */
 let W=0,H=0,S=1,D=1;
-function size(){D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*D;cv.height=H*D;S=clamp(Math.min(W/400,H/620),.55,1.7)}
+/* The 3D picture (scene.js). The flat one below shows until it is ready, and takes over again if it cannot run. */
+let view=null, lastCam=0, push=0, lastV=0;
+const canvas3=$('view');
+import(new URL('scene.js?v=2',LIB.replace(/vendor\/$/,'')).href).then(m=>{
+  view=m.create(canvas3);view.size(W,H);canvas3.addEventListener('webglcontextlost',flatten);
+}).catch(e=>{console.warn('3D picture not available',e);flatten()});
+function flatten(){view=null;canvas3.hidden=true}
+function draw3(dt,ms){
+  c.setTransform(D,0,0,D,0,0);c.clearRect(0,0,W,H);
+  const menu=!$('panel').hidden,box_=menu?$('panel').getBoundingClientRect():null,side=menu&&H<=520;
+  push+=((clamp((car.v-lastV)/Math.max(dt,.001)/400,-1,1))-push)*.1;lastV=car.v;
+  const snow=ski(),run=mode==='play',paint=race&&players.find(p=>p.me)?.color,ghost=state==='race'?[...ghosts.values()].filter(g=>g.y>car.y-150&&g.y<car.y+2400).map(g=>({x:roadX(g.y)+g.o*LANE,y:g.y,a:g.a+slope(g.y),color:0,colour:g.color,name:g.name})):[];
+  view.render({snow,car,camX,half:HALF,roadX,scenery,steer,push,boost,trail,blocks,pads,bits,calm,ghosts:ghost,off:car.off,
+    colour:paint||(snow?'#e0364f':'#0fa79c'),traffic:traffic.map(o=>Object.assign(o,{colour:(snow?JACKETS:CARS)[o.hue]})),
+    moving:run,drift:(camX-lastCam)/Math.max(dt,.001),shiftX:side?box_.width/2:0,shiftY:menu&&!side?Math.max(0,H*.74-box_.top*.74):0},dt,ms);
+  lastCam=camX;
+  for(const g of ghost){const p=view.project(g.x,g.y,2.5);if(!p||p.y<0)continue;
+    c.font='700 14px Lexend,system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';const w=c.measureText(g.name).width+16;box(p.x-w/2,p.y-24,w,22,8,'#fff3e6');c.fillStyle='#3a1f3d';c.fillText(g.name,p.x,p.y-12)}
+  if(view.tooSlow)flatten();
+}
+function size(){view?.size(innerWidth,innerHeight);D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*D;cv.height=H*D;S=clamp(Math.min(W/400,H/620),.55,1.7)}
 addEventListener('resize',()=>{const w=W;size();
   if(input==='eyes'&&Math.abs(W-w)>1&&['play','count','ready','pause','check','over','lobby'].includes(mode)&&fit)turned()});size();
 // The calibration belongs to one screen width, so turning the phone needs a new one.
@@ -658,8 +679,9 @@ function drawCalibration(){
   c.fillStyle='#14b8ac44';c.beginPath();c.arc(x,y,8+(1-p)*(calm?0:18),0,7);c.fill();
   c.fillStyle='#0b7f79';c.beginPath();c.arc(x,y,9,0,7);c.fill();c.fillStyle='#fff3e6';c.beginPath();c.arc(x,y,3,0,7);c.fill();
 }
-function draw(){
+function draw(dt,ms){
   if(mode==='calib'||mode==='vcal'||mode==='check')return drawCalibration();
+  if(view)return draw3(dt,ms);
   const menu=!$('panel').hidden,wide=menu&&H<=520;
   const cx=wide?W*.24:W/2,cy=menu&&!wide?Math.max(50,$('panel').offsetTop*.62):H*.74;
   c.setTransform(D*S,0,0,D*S,cx*D,cy*D);
@@ -706,11 +728,11 @@ function draw(){
 }
 
 function loop(now){
-  const dt=Math.min(.05,(now-t0)/1000);t0=now;
+  const ms=now-t0,dt=Math.min(.05,ms/1000);t0=now;
   try{track(now);listen(now)}catch(e){console.error(e)}
   if(mode!=='pause')update(dt,now);
   raceTick(now,dt);
-  draw();requestAnimationFrame(loop);
+  draw(dt,ms);requestAnimationFrame(loop);
 }
 menu();requestAnimationFrame(loop);
 // An invitation link ends in #CODE.

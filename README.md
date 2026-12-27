@@ -17,10 +17,12 @@ Puis ouvrir http://localhost:8000. Sur un téléphone, la caméra et le micro ex
 ## Les fichiers
 
 - `index.html`, `style.css`, `game.js` : la page et le jeu
+- `scene.js` : l'image 3D (Three.js) ; si le téléphone est trop lent, le jeu baisse la définition, puis revient à l'image 2D
 - `net.js` : les parties privées entre téléphones
 - `vendor/` : les bibliothèques et modèles hébergés avec le jeu ; leurs licences sont dans `vendor/licences/`
   - MediaPipe Tasks Vision 0.10.14 et ses modèles Hand Landmarker et Face Landmarker (Google, Apache 2.0)
   - PeerJS 1.5.4 (MIT)
+  - Three.js r170 (MIT)
   - Police Lexend (SIL OFL 1.1)
 
 ## Vie privée
