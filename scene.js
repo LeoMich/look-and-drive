@@ -141,11 +141,12 @@ export function create(canvas){
     {vec2 q=instanceMatrix[3].xz+uOrigin;float t=uTime*1.7+q.x*.35+q.y*.22,k=transformed.y*transformed.y*${w.toFixed(4)};transformed.x+=(sin(t)+.45*sin(t*2.7+q.x))*k;transformed.z+=cos(t*.8)*k*.5;}`]]:[];
   // Rim light: a thin bright edge that lifts a vehicle off the background.
   const rim=m=>patch(m,[],[[HEAD,DECL],['#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-    {float e=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);totalEmissiveRadiance+=(uGlow*.16+vec3(.05,.07,.12))*e*(.45+.55*clamp(normal.y+.2,0.,1.));}`]]);
+    {float e=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);totalEmissiveRadiance+=(uGlow*.16+vec3(.05,.07,.12))*e*(.45+.55*clamp(normal.y+.2,0.,1.));}`],calmLight(1)]);
+  const calmLight=max=>['#include <opaque_fragment>',`outgoingLight*=min(1.,${max.toFixed(2)}/max(max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b)),.001));\n#include <opaque_fragment>`];
   const CLOUD='diffuseColor.rgb*=mix(1.,.66,smoothstep(.5,.72,texture2D(uNoise,vec2(vRoad.y/120.,uTime/160.)).r));';
   const through=(m,amount,wind)=>patch(m,sway(wind),[[HEAD,DECL],['#include <emissivemap_fragment>',`#include <emissivemap_fragment>
     {vec3 v=normalize(-vViewPosition);float t=pow(clamp(dot(v,uSunV)*.5+.5,0.,1.),6.);
-    totalEmissiveRadiance+=diffuseColor.rgb*uGlow*t*${amount.toFixed(2)}*(.35+.65*clamp(1.-abs(dot(normal,v)),0.,1.));}`]]);
+    totalEmissiveRadiance+=diffuseColor.rgb*uGlow*t*${amount.toFixed(2)}*(.35+.65*clamp(1.-abs(dot(normal,v)),0.,1.));}`],calmLight(1.1)]);
 
   // The road carries its own coordinates: aRoad = metres from the middle, metres along, dash count.
   const lane=snow=>patch(std({color:snow?0xf3f7ff:0x4a4148},snow?snowMap:asphalt,snow?.55:.8),
@@ -169,8 +170,8 @@ export function create(canvas){
       float look=clamp(dot(normalize(vViewPosition),flat_),0.,1.),fres=.05+.95*pow(1.-look,3.6),rough=mix(.75,.05,wet);
       vec3 mirror=textureLod(uRefl,clamp(q+bend,.002,.998),rough*5.).rgb;
       // Sun glare on the surface is held back, keeping its colour, so that the road stays easy to read.
-      mirror*=min(1.,${snow?'1.5':'.95'}/max(max(mirror.r,mirror.g),.001));outgoingLight*=min(1.,${snow?'1.6':'.8'}/max(max(outgoingLight.r,outgoingLight.g),.001));
-      outgoingLight=mix(outgoingLight,mirror,clamp(fres*mix(${snow?'.1':'.22'},1.,wet),0.,.85));}
+      mirror*=min(1.,${snow?'.7':'.36'}/max(max(mirror.r,mirror.g),.001));outgoingLight*=min(1.,${snow?'.9':'.42'}/max(max(outgoingLight.r,outgoingLight.g),.001));
+      outgoingLight=mix(outgoingLight,mirror,clamp(fres*mix(${snow?'.06':'.1'},.8,wet),0.,.6));}
       #include <opaque_fragment>`]]);
   const roadMat=[lane(false),lane(true)];
   // The land: aRoad = position in the erosion map (metres) and signed distance beyond the road edge.
@@ -184,7 +185,7 @@ export function create(canvas){
       ${CLOUD}`],
      ['#include <normal_fragment_maps>',`#include <normal_fragment_maps>
       normal=normalize(normal+(viewMatrix*vec4(-cut.y*sign(vRoad.z),0.,cut.z,0.)).xyz*deep*${snow?'.1':'.22'});`],
-     ['#include <emissivemap_fragment>',snow?'#include <emissivemap_fragment>\n{float t=pow(clamp(dot(normalize(-vViewPosition),uSunV)*.5+.5,0.,1.),6.);totalEmissiveRadiance+=diffuseColor.rgb*uGlow*t*.05;}':'#include <emissivemap_fragment>']]);
+     ['#include <emissivemap_fragment>',snow?'#include <emissivemap_fragment>\n{float t=pow(clamp(dot(normalize(-vViewPosition),uSunV)*.5+.5,0.,1.),6.);totalEmissiveRadiance+=diffuseColor.rgb*uGlow*t*.05;}':'#include <emissivemap_fragment>'],calmLight(snow?.95:.8)]);
   const groundMat=[hills(false,std({color:0xd98450},sand,1.1)),hills(true,std({color:0xf4f8ff},snowMap,1.2))];
 
   /* ---------- the ground: a road ribbon and rolling land on both sides, re-laid each frame ---------- */
@@ -244,8 +245,8 @@ export function create(canvas){
   for(const x of[-.66,.66]){lamp.push(put(new T.BoxGeometry(.4,.14,.1),x,.76,-2.06));tail.push(put(new T.BoxGeometry(.46,.13,.1),x,.84,2.08))}
   tail.push(put(new T.BoxGeometry(.9,.04,.08),0,.84,2.09));
   const G={body,cabin,roof,tyre:join(tyre),lamp:join(lamp),tail:join(tail)};
-  const dark=rim(std({vertexColors:true,roughness:.55,metalness:.25})), glass=std({color:0x0d1420,roughness:.06,metalness:.4,transparent:true,opacity:.86});
-  const lampMat=std({color:0xfff2cf,emissive:0xfff0c8,emissiveIntensity:3}), tailMat=std({color:0xff2a1c,emissive:0xff1c0c,emissiveIntensity:4.5});
+  const dark=rim(std({vertexColors:true,roughness:.55,metalness:.25})), glass=patch(std({color:0x0d1420,roughness:.06,metalness:.4,transparent:true,opacity:.86}),[],[calmLight(.35)]);
+  const lampMat=std({color:0x9c9078,emissive:0xfff0c8,emissiveIntensity:3}), tailMat=std({color:0xff2a1c,emissive:0xff1c0c,emissiveIntensity:4.5});
   // Skier, seen from behind, knees bent.
   const limb=(a,b,r)=>{const A=new T.Vector3(...a),B=new T.Vector3(...b),d=B.clone().sub(A),g=new T.CapsuleGeometry(r,d.length(),4,10);g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),d.normalize()));const m=A.add(B).multiplyScalar(.5);g.translate(m.x,m.y,m.z);return g};
   const S={jacket:join([limb([0,1.02,.12],[0,1.45,-.12],.24),limb([-.27,1.46,-.1],[-.5,1.1,-.22],.09),limb([.27,1.46,-.1],[.5,1.1,-.22],.09)]),
@@ -273,17 +274,13 @@ export function create(canvas){
   const padMat=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader:'varying vec2 v;uniform float uTime;void main(){vec2 p=v*2.-1.;float e=smoothstep(1.,.86,max(abs(p.x),abs(p.y))),c=fract(v.y*3.+abs(p.x)*.55-uTime*1.6);float a=smoothstep(.0,.08,c)*smoothstep(.5,.42,c)*smoothstep(.82,.74,abs(p.x));gl_FragColor=vec4(mix(vec3(.0,.35,.34),vec3(3.4,2.5,.7),a),e*(.72+.28*a));}'});
   const pads=[];for(let i=0;i<4;i++){const m=new T.Mesh(new T.PlaneGeometry(4,5.4),padMat);m.rotation.order='YXZ';m.rotation.x=-Math.PI/2;m.visible=false;scene.add(m);pads.push(m)}
-  // Pools of headlight on the road once the light fades.
-  const beam=many(put(new T.PlaneGeometry(6.5,17),0,.05,-10.5,-Math.PI/2),new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
-    vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}',
-    fragmentShader:'varying vec2 v;uniform float uDusk;void main(){float x=(v.x-.5)*2.,w=.16+.75*v.y,a=exp(-pow((x-.2)/w,2.)*2.5)+exp(-pow((x+.2)/w,2.)*2.5);a*=smoothstep(0.,.1,v.y)*pow(1.-v.y,1.4)*smoothstep(1.,.7,abs(x));gl_FragColor=vec4(vec3(1.,.72,.4)*a*.3*smoothstep(.25,.9,uDusk),1.);}'}),16,false);
   // Boost: flames and a translucent bubble.
   const flameMat=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,vertexShader:'varying vec2 v;uniform float uTime;void main(){v=uv;vec3 p=position;p.xz*=1.+.18*sin(uTime*50.+p.y*7.);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}',fragmentShader:'varying vec2 v;void main(){float t=v.y;gl_FragColor=vec4(mix(vec3(6.,3.4,1.),vec3(3.,.5,.1),t)*(1.-t),1.);}'});
   const flame=new T.Group();for(const x of[-.5,.5]){const g=new T.ConeGeometry(.24,2.4,14,6,true);g.rotateX(Math.PI/2);g.translate(x,.52,3.2);flame.add(new T.Mesh(g,flameMat))}
   const bubble=new T.Mesh(new T.SphereGeometry(2.9,32,20),new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,vertexShader:'varying float f;void main(){vec4 p=modelViewMatrix*vec4(position,1.);f=1.-abs(dot(normalize(p.xyz),normalize(normalMatrix*normal)));gl_Position=projectionMatrix*p;}',fragmentShader:'varying float f;void main(){gl_FragColor=vec4(vec3(.25,1.1,1.)*pow(f,3.)*.8,1.);}'}));
   flame.add(bubble);scene.add(flame);
   // Ski tracks.
-  const TR=90, track=new T.Mesh(new T.BufferGeometry(),new T.MeshStandardMaterial({color:0x9fb9dc,roughness:.7,transparent:true,opacity:.75,polygonOffset:true,polygonOffsetFactor:-2}));
+  const TR=90, track=new T.Mesh(new T.BufferGeometry(),new T.MeshStandardMaterial({color:0x9fb9dc,roughness:.7,transparent:true,opacity:.75,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}));
   {const ix=[];for(let s=0;s<2;s++)for(let i=0;i<TR-1;i++){const a=(s*TR+i)*2;ix.push(a,a+1,a+2,a+1,a+3,a+2)}track.geometry.setIndex(ix);
    const n=new Float32Array(TR*12);for(let i=1;i<n.length;i+=3)n[i]=1;track.geometry.setAttribute('normal',new T.BufferAttribute(n,3));track.geometry.setAttribute('position',new T.BufferAttribute(new Float32Array(TR*12),3))}
   track.frustumCulled=false;track.receiveShadow=true;scene.add(track);
@@ -316,20 +313,21 @@ export function create(canvas){
     vec2 out_=(v-.5);mv+=out_*dot(out_,out_)*.07*uRush*smoothstep(.75,1.5,length(e));
     vec3 c=vec3(0.);for(int i=0;i<7;i++){float t=(float(i)+.5)/7.;c+=min(texture2D(tC,v+mv*((float(i)+j)/7.-.5)).rgb,vec3(30.))*mix(vec3(1.),vec3(2.*t,1.,2.-2.*t),uRush*.55);}c/=7.;
     // Sharpening, where the picture is not blurred by movement.
-    {vec2 q1=1./uRes;vec3 n4=texture2D(tC,v+vec2(q1.x,0.)).rgb+texture2D(tC,v-vec2(q1.x,0.)).rgb+texture2D(tC,v+vec2(0.,q1.y)).rgb+texture2D(tC,v-vec2(0.,q1.y)).rgb;
-    c=max(c+clamp(c-n4*.25,-.25,.25)*.45*smoothstep(.012,.0,length(mv)),0.);}
+    {vec2 q1=1./uRes;vec3 e1=texture2D(tC,v+vec2(q1.x,0.)).rgb,e2=texture2D(tC,v-vec2(q1.x,0.)).rgb,e3=texture2D(tC,v+vec2(0.,q1.y)).rgb,e4=texture2D(tC,v-vec2(0.,q1.y)).rgb;
+    vec3 lo=min(c,min(min(e1,e2),min(e3,e4))),hi=max(c,max(max(e1,e2),max(e3,e4)));c=clamp(c+(c-(e1+e2+e3+e4)*.25)*.35*smoothstep(.012,.0,length(mv)),lo,hi);}
     // Ambient occlusion: how much nearby surfaces close in on this point.
     if(far<.5&&-p.z<70.){
-      vec3 n=normalize(cross(dFdx(p),dFdy(p)));float o=0.,r=1.1*uP[1][1]*.5/-p.z;
+      vec2 t=1./uRes;vec3 a1=at(v+vec2(t.x,0.),texture2D(tD,v+vec2(t.x,0.)).r)-p,a2=p-at(v-vec2(t.x,0.),texture2D(tD,v-vec2(t.x,0.)).r),b1=at(v+vec2(0.,t.y),texture2D(tD,v+vec2(0.,t.y)).r)-p,b2=p-at(v-vec2(0.,t.y),texture2D(tD,v-vec2(0.,t.y)).r);
+      vec3 n=normalize(cross(abs(a1.z)<abs(a2.z)?a1:a2,abs(b1.z)<abs(b2.z)?b1:b2));float o=0.,r=1.1*uP[1][1]*.5/-p.z;
       for(int i=0;i<9;i++){float f=(float(i)+j)/9.,a=(float(i)+j)*2.4;vec2 u=v+vec2(cos(a)*uRes.y/uRes.x,sin(a))*r*f;vec3 w=at(u,texture2D(tD,u).r)-p;float l=dot(w,w);o+=max(0.,dot(w,n)-.03-.0025*-p.z)/(l+.12)*step(l,3.2);}
       c*=1.-.62*clamp(o/9.*1.7,0.,1.)*smoothstep(70.,40.,-p.z);
     }
     // Haze that glows towards the sun, then light shafts cut out by whatever stands in front of the sky.
     vec3 dir=normalize(p);float s=max(dot(dir,uSunV),0.);
-    vec3 warm=mix(vec3(2.1,.95,.42),vec3(1.25,1.2,1.15),uSnow),air=mix(vec3(.8,.38,.28),vec3(.5,.68,.98),uSnow)+warm*pow(s,8.)*.6;air*=mix(vec3(1.),vec3(.62,.42,.72),uDusk);warm*=1.-.5*uDusk;
+    vec3 warm=mix(vec3(2.1,.95,.42),vec3(1.25,1.2,1.15),uSnow),air=mix(vec3(.8,.38,.28),vec3(.5,.68,.98),uSnow)+warm*pow(s,8.)*.28;air*=mix(vec3(1.),vec3(.62,.42,.72),uDusk);warm*=1.-.5*uDusk;
     c=mix(c,air,(1.-far)*(1.-exp(-max(0.,-p.z-14.)*mix(.0036,.0034,uSnow))));
     if(uSunS.z>0.){vec2 st=(uSunS.xy-v)/14.;float g=0.;for(int i=0;i<14;i++){vec2 u=v+st*(float(i)+j);g+=step(.99999,texture2D(tD,u).r)*(1.-float(i)/20.);}
-      c+=warm*g/14.*pow(max(0.,1.-length((uSunS.xy-v)*vec2(uRes.x/uRes.y,1.))*1.05),2.)*mix(.34,.24,uSnow)*uSunS.z;}
+      c+=warm*g/14.*pow(max(0.,1.-length((uSunS.xy-v)*vec2(uRes.x/uRes.y,1.))*1.05),2.)*mix(.17,.12,uSnow)*uSunS.z;}
     vec3 b=textureLod(tC,v,3.).rgb*.4+textureLod(tC,v,4.4).rgb*.35+textureLod(tC,v,5.6).rgb*.25;c+=max(b-1.1,0.)*.16;
     // Colour grading: exposure, film curve, cool shadows and warm lights, richer colour, darker corners, fine grain.
     c*=mix(.82,.74,uSnow)*(1.+.12*uBoost);c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);
@@ -383,8 +381,8 @@ export function create(canvas){
     cam.fov=fov;cam.aspect=W/H;cam.position.set(0,HIGH+Math.sin(T0*61)*buzz,back+Math.sin(T0*47)*buzz*.6);cam.rotation.set(-PITCH+Math.sin(T0*53)*buzz*.03,0,s.calm?0:Math.sin(T0*39)*shake*shake*.03);
     // Time of day: from golden light to dusk and back, every 2400 m.
     const dusk=U.uDusk.value=smooth(.1,.95,.5-.5*Math.cos(s.car.y/24000*6.2832));environment(snow);U.uOrigin.value.set(s.camX*K,-s.car.y*K);
-    sun.intensity=(snow?3.1:4.4)*(1-.62*dusk);sun.color.set(snow?0xfff0d8:0xffb877).lerp(DUSK,dusk*.7);U.uGlow.value.set(snow?0xfff0d8:0xffc27a).lerp(DUSK,dusk*.6).multiplyScalar((snow?1.6:2.4)*(1-.45*dusk));
-    fill.intensity=(snow?.55:.9)*(1-.2*dusk);scene.environmentIntensity=(snow?.62:.8)*(1+.35*dusk);lampMat.emissiveIntensity=3+5*dusk;
+    sun.intensity=(snow?2.4:3.3)*(1-.62*dusk);sun.color.set(snow?0xfff0d8:0xffb877).lerp(DUSK,dusk*.7);U.uGlow.value.set(snow?0xfff0d8:0xffc27a).lerp(DUSK,dusk*.6).multiplyScalar((snow?1.6:2.4)*(1-.45*dusk));
+    fill.intensity=(snow?.55:.9)*(1-.2*dusk);scene.environmentIntensity=(snow?.62:.8)*(1+.35*dusk);lampMat.emissiveIntensity=.12+.5*dusk;
     if(s.shiftX||s.shiftY)cam.setViewOffset(W,H,s.shiftX,s.shiftY,W,H);else cam.clearViewOffset();
     cam.updateProjectionMatrix();cam.updateMatrixWorld();
     sky.position.copy(cam.position);
@@ -404,7 +402,7 @@ export function create(canvas){
     for(const g of[a,b])for(const k in g)g[k].needsUpdate=true;
 
     // scenery
-    const n={cactus:0,rock:0,pine:0,grass:0,post:0,cap:0,mark:0,pole:0,wire:0,beam:0}, set=(m,k,x,y,z,sx,sy,turn)=>{if(n[k]>=m.instanceMatrix.count)return;M.compose(V.set(x,y,z),Q.setFromAxisAngle(UP,turn),SC.set(sx,sy,sx));m.setMatrixAt(n[k]++,M)};
+    const n={cactus:0,rock:0,pine:0,grass:0,post:0,cap:0,mark:0,pole:0,wire:0}, set=(m,k,x,y,z,sx,sy,turn)=>{if(n[k]>=m.instanceMatrix.count)return;M.compose(V.set(x,y,z),Q.setFromAxisAngle(UP,turn),SC.set(sx,sy,sx));m.setMatrixAt(n[k]++,M)};
     for(const o of s.scenery(cy-230,cy+3600)){
       const off=(o.x-s.roadX(o.y))*K,h=height(Math.abs(off)-half,o.y*K,off<0?0:3),k=o.r*K,t=rnd(Math.round(o.y))*6.28;
       if(o.rock)set(rock,'rock',X(o.x),h+k*.25,Z(o.y),k*1.15,k*.85,t);
@@ -419,8 +417,7 @@ export function create(canvas){
     if(!snow)for(let i=Math.floor((cy-180)/18);i<(cy+1900)/18;i++)for(const side of[-1,1]){const q=i*2+(side>0?1:0);if(rnd(q+.17)<.42)continue;
       const o=half+.9+rnd(q+.7)**2*13,y=i*18+rnd(q)*16;set(grass,'grass',X(s.roadX(y))+side*o,height(o-half,y*K,side<0?0:3)-.03,Z(y),.7+rnd(q+.4)*.9,.6+rnd(q+.5)*.9,rnd(q+.9)*6)}
     else for(let i=Math.floor((cy-200)/170);i<(cy+3600)/170;i++)for(const side of[-1,1]){const x=X(s.roadX(i*170))+side*(half+.35);set(post,'post',x,-.1,Z(i*170),1,1,0);if(side>0)set(cap,'cap',x,-.1,Z(i*170),1,1,0)}
-    if(!snow&&dusk>.2)for(const o of[s.car,...s.traffic])if(o.x!==undefined&&!o.fly)set(beam,'beam',X(o.x),0,Z(o.y),1,1,-o.a);
-    for(const[m,k]of[[mark,'mark'],[pole,'pole'],[wire,'wire'],[beam,'beam'],[cactus,'cactus'],[rock,'rock'],[pine,'pine'],[grass,'grass'],[post,'post'],[cap,'cap']]){m.count=n[k];m.visible=n[k]>0;m.instanceMatrix.needsUpdate=true}
+    for(const[m,k]of[[mark,'mark'],[pole,'pole'],[wire,'wire'],[cactus,'cactus'],[rock,'rock'],[pine,'pine'],[grass,'grass'],[post,'post'],[cap,'cap']]){m.count=n[k];m.visible=n[k]>0;m.instanceMatrix.needsUpdate=true}
 
     // vehicles
     used[0]=used[1]=0;
@@ -446,16 +443,16 @@ export function create(canvas){
     for(let i=P.length-1;i>=0;i--){const p=P[i];p.t-=dt;if(p.t<=0){P.splice(i,1);continue}p.x+=p.vx*dt;p.y+=p.vy*dt;p.h=Math.max(.03,p.h+p.vh*dt);p.vh-=1.6*dt;const k=p.t/p.life;dot(X(p.x),p.h,Z(p.y),p.size*(1.6-k*.6),...p.rgb,p.a*k)}
     for(const p of s.bits)dot(X(p.x),.4+(1-(p.t-.3)**2)*1.4,Z(p.y),p.r*K*.9,...(snow?[2,2.2,2.5]:[7,3.2,.9]),Math.min(1,p.t*3));
     // snowflakes, or dust hanging in the light, in a box that travels with the camera
-    for(const m of motes){m.h-=(snow?1.1:.05)*dt;if(m.h<.1)m.h+=9;const x=((m.x-cx*K+Math.sin(U.uTime.value*.7+m.y)*.4+18)%36+36)%36-18,y=((m.y-cy*K+6)%46+46)%46-6;dot(x,m.h,-y,snow?.09:.05,...(snow?[2.2,2.3,2.5]:[2.6,1.7,.9]),snow?.85:.5)}
+    if(snow)for(const m of motes){m.h-=(snow?1.1:.05)*dt;if(m.h<.1)m.h+=9;const x=((m.x-cx*K+Math.sin(U.uTime.value*.7+m.y)*.4+18)%36+36)%36-18,y=((m.y-cy*K+6)%46+46)%46-6;dot(x,m.h,-y,.09,1,1.04,1.12,.4)}
     pg.setDrawRange(0,c);for(const k in pa)pa[k].needsUpdate=true;
 
     /* draw */
     under.position.copy(cam.position);under.position.y*=-1;under.rotation.set(-cam.rotation.x,0,-cam.rotation.z);under.updateMatrixWorld();
     under.projectionMatrix.copy(cam.projectionMatrix);under.projectionMatrix.elements[9]*=-1;under.projectionMatrixInverse.copy(under.projectionMatrix).invert();
-    road.visible=ground.visible=points.visible=grass.visible=track.visible=beam.visible=birds.visible=wire.visible=false;const shown=pads.map(m=>m.visible);pads.forEach(m=>m.visible=false);
+    road.visible=ground.visible=points.visible=grass.visible=track.visible=birds.visible=wire.visible=false;const shown=pads.map(m=>m.visible);pads.forEach(m=>m.visible=false);
     sky.position.copy(under.position);sky.updateMatrixWorld();
     R.shadowMap.autoUpdate=true;R.setRenderTarget(mirror);R.render(scene,under);
-    sky.position.copy(cam.position);road.visible=ground.visible=points.visible=birds.visible=true;beam.visible=n.beam>0;wire.visible=n.wire>0;grass.visible=n.grass>0;track.visible=!!snow&&s.trail.length>2;pads.forEach((m,i)=>m.visible=shown[i]);
+    sky.position.copy(cam.position);road.visible=ground.visible=points.visible=birds.visible=true;wire.visible=n.wire>0;grass.visible=n.grass>0;track.visible=!!snow&&s.trail.length>2;pads.forEach((m,i)=>m.visible=shown[i]);
     R.shadowMap.autoUpdate=false;R.setRenderTarget(main);R.render(scene,cam);
     F.uP.value.copy(cam.projectionMatrix);F.uPi.value.copy(cam.projectionMatrixInverse);
     V.copy(cam.position).addScaledVector(L,300).project(cam);const edge=Math.max(Math.abs(V.x),Math.abs(V.y));F.uSunS.value.set(V.x*.5+.5,V.y*.5+.5,V.z<1?smooth(1.9,1,edge):0);

@@ -562,7 +562,7 @@ let W=0,H=0,S=1,D=1;
 /* The 3D picture (scene.js). The flat one below shows until it is ready, and takes over again if it cannot run. */
 let view=null, lastCam=0, push=0, lastV=0;
 const canvas3=$('view');
-import(new URL('scene.js?v=6',LIB.replace(/vendor\/$/,'')).href).then(m=>{
+import(new URL('scene.js?v=7',LIB.replace(/vendor\/$/,'')).href).then(m=>{
   view=m.create(canvas3);view.size(W,H);canvas3.addEventListener('webglcontextlost',flatten);
 }).catch(e=>{console.warn('3D picture not available',e);flatten()});
 function flatten(){view=null;canvas3.hidden=true}
