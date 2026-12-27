@@ -560,7 +560,7 @@ let W=0,H=0,S=1,D=1;
 /* The 3D picture (scene.js). The flat one below shows until it is ready, and takes over again if it cannot run. */
 let view=null, lastCam=0, push=0, lastV=0;
 const canvas3=$('view');
-import(new URL('scene.js?v=3',LIB.replace(/vendor\/$/,'')).href).then(m=>{
+import(new URL('scene.js?v=4',LIB.replace(/vendor\/$/,'')).href).then(m=>{
   view=m.create(canvas3);view.size(W,H);canvas3.addEventListener('webglcontextlost',flatten);
 }).catch(e=>{console.warn('3D picture not available',e);flatten()});
 function flatten(){view=null;canvas3.hidden=true}
@@ -577,7 +577,7 @@ function draw3(dt,ms){
     c.font='700 14px Lexend,system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';const w=c.measureText(g.name).width+16;box(p.x-w/2,p.y-24,w,22,8,'#fff3e6');c.fillStyle='#3a1f3d';c.fillText(g.name,p.x,p.y-12)}
   if(view.tooSlow)flatten();
 }
-function size(){view?.size(innerWidth,innerHeight);D=Math.min(devicePixelRatio||1,3);W=innerWidth;H=innerHeight;cv.width=W*D;cv.height=H*D;S=clamp(Math.min(W/400,H/620),.55,1.7)}
+function size(){view?.size(innerWidth,innerHeight);D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*D;cv.height=H*D;S=clamp(Math.min(W/400,H/620),.55,1.7)}
 addEventListener('resize',()=>{const w=W;size();
   if(input==='eyes'&&Math.abs(W-w)>1&&['play','count','ready','pause','check','over','lobby'].includes(mode)&&fit)turned()});size();
 // The calibration belongs to one screen width, so turning the phone needs a new one.

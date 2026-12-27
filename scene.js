@@ -29,7 +29,7 @@ function texture(size,fill,colour){
   const d=new Uint8Array(size*size*4);
   for(let i=0;i<size*size;i++){const p=fill(i%size,Math.floor(i/size),i);for(let k=0;k<4;k++)d[i*4+k]=clamp((p[k]??1)*255,0,255)}
   const t=new T.DataTexture(d,size,size);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;
-  t.generateMipmaps=true;t.anisotropy=16;if(colour)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;
+  t.generateMipmaps=true;t.anisotropy=8;if(colour)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;
 }
 // Relief map (normals) and a combined map: red = ambient occlusion in the hollows, green = roughness.
 function relief(h,size,strength,rough){
@@ -40,7 +40,26 @@ function relief(h,size,strength,rough){
   };
 }
 
+/* Erosion noise: a tiling height map where every octave cuts furrows straight down the slope left by the octaves
+   before it, the way running water does. Output: height, its slope in x and y (per tile), and how deep in a gully. */
+const EROSION_GLSL=`
+varying vec2 v;uniform vec2 uLean;uniform float uFlat;
+vec2 h2(vec2 p,float m){p=mod(p,m);vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)+m*.013);q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy);}
+vec3 base(vec2 p,float m){vec2 i=floor(p),f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.),w=30.*f*f*(f*(f-2.)+1.);
+  float a=h2(i,m).x,b=h2(i+vec2(1,0),m).x,c=h2(i+vec2(0,1),m).x,d=h2(i+1.,m).x;
+  return vec3(a+(b-a)*u.x+(c-a)*u.y+(a-b-c+d)*u.x*u.y,w*(vec2(b-a,c-a)+(a-b-c+d)*u.yx));}
+vec3 furrow(vec2 p,vec2 dir,float m){vec2 i=floor(p),f=fract(p);vec3 s=vec3(0.);float t=0.;
+  for(int x=-2;x<=1;x++)for(int y=-2;y<=1;y++){vec2 o=vec2(x,y),q=f+o-h2(i-o,m)*.5;float w=exp(-dot(q,q)*2.),g=dot(q,dir)*6.2832;s+=vec3(cos(g),-sin(g)*dir)*w;t+=w;}
+  return s/t;}
+void main(){
+  vec3 n=vec3(0.);float a=.5,f=3.;for(int i=0;i<3;i++){vec3 b=base(v*f,f);n+=vec3(b.x,b.yz*f)*a;a*=.45;f*=2.;}
+  vec2 slope=n.yz*.35+uLean;vec3 h=vec3(0.);a=.5;f=6.;
+  for(int i=0;i<5;i++){vec2 s=slope+h.yz*.05;vec2 dir=vec2(s.y,-s.x);dir*=min(1.,1.3/max(length(dir),1e-3));h+=furrow(v*f,dir,f)*a*vec3(1.,f*6.2832,f*6.2832);a*=.45;f*=2.;}
+  float height=n.x+h.x*.16;vec2 g=n.yz+h.yz*.16;
+  gl_FragColor=uFlat>.5?vec4(vec3(clamp(height*.6+.1,0.,1.)),1.):vec4(height,g,smoothstep(.25,-.5,h.x));
+}`;
 const SKY_GLSL=`
+uniform sampler2D uCliff;
 uniform vec3 uSun;uniform float uSnow,uTime;
 float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float n1(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
@@ -58,12 +77,16 @@ vec3 sky(vec3 d){
   float az=atan(d.x,-d.z);
   for(int i=0;i<2;i++){                       // far mesas, or peaks in the snow
     float f=float(i),n=fbm(vec2(az*(5.+f*4.)+f*9.,f));
-    float mesa=smoothstep(.42,.5,n)*.055+n*.03+.004,peak=.03+pow(n,1.6)*.34*(1.-f*.35)+abs(n1(vec2(az*34.,f))-.5)*.025;
-    float r=mix(mesa,peak,uSnow)*(1.-f*.3);
+    float mesa=smoothstep(.4,.5,n)*.085+n*.04+.004,peak=.03+pow(n,1.6)*.34*(1.-f*.35)+abs(n1(vec2(az*34.,f))-.5)*.025;
+    vec4 e=texture2D(uCliff,vec2(az*(1.5+f*.6)+f*.37,d.y*mix(3.4,1.9,uSnow)));      // erosion: furrows down the faces
+    float r=mix(mesa+(e.x-.55)*.008,peak+(e.x-.55)*.03,uSnow)*(1.-f*.3);
     float in_=smoothstep(r+.0025,r-.0025,d.y);
-    float rock=mix(n1(vec2(az*60.,d.y*220.)),fbm(vec2(az*26.+d.y*30.,d.y*46.-az*9.)),uSnow);
-    vec3 m=mix(mix(vec3(.42,.17,.2),vec3(.3,.12,.17),f)*(.75+.5*rock),mix(vec3(.3,.4,.62),vec3(.85,.92,1.08),smoothstep(.38,.6,rock+d.y*.9)),uSnow);
-    c=mix(c,mix(m,low*.8,.5-.22*f)+glow*pow(s,9.)*.28,in_);
+    float side=clamp(.5+e.y*.055*sign(uSun.x-d.x+.0001)-e.z*.02,0.,1.),strata=.82+.36*n1(vec2(az*3.,d.y*230.+e.x*2.));
+    vec3 desert=mix(vec3(.24,.09,.13),vec3(.62,.27,.21),side)*strata*(1.-.7*e.w);
+    float white=smoothstep(.62,.36,e.w+(.5-side)*.35-d.y*.7);
+    vec3 alp=mix(vec3(.2,.27,.42)*(.7+.6*side),mix(vec3(.5,.64,.92),vec3(1.02,1.03,1.08),side),white);
+    vec3 m=mix(desert*(1.-.2*f),alp,uSnow);
+    c=mix(c,mix(m,low*.8,mix(.2-.1*f,.36-.16*f,uSnow))+glow*pow(s,9.)*mix(.14,.28,uSnow),in_);
   }
   return c;
 }`;
@@ -72,14 +95,25 @@ export function create(canvas){
   const R=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance',stencil:false,depth:false});
   R.shadowMap.enabled=true;R.shadowMap.type=T.PCFShadowMap;R.info.autoReset=true;R.setClearColor(0,1);
   const scene=new T.Scene(), cam=new T.PerspectiveCamera(FOV,1,.3,900), under=new T.PerspectiveCamera(FOV,1,.3,900);
-  const U={uSun:{value:new T.Vector3()},uSunV:{value:new T.Vector3()},uSnow:{value:0},uTime:{value:0},uHalf:{value:6.4},uRefl:{value:null},uRes:{value:new T.Vector2()},uNoise:{value:null},uGlow:{value:new T.Color()}};
+  const U={uSun:{value:new T.Vector3()},uSunV:{value:new T.Vector3()},uSnow:{value:0},uTime:{value:0},uHalf:{value:6.4},uRefl:{value:null},uRes:{value:new T.Vector2()},uNoise:{value:null},uEro:{value:null},uCliff:{value:null},uGlow:{value:new T.Color()}};
+
+  /* ---------- erosion maps, drawn once by the graphics chip ---------- */
+  const carve=(lean,size,flat)=>{
+    const t=new T.WebGLRenderTarget(size,size,flat?{depthBuffer:false}:{type:T.HalfFloatType,depthBuffer:false,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,wrapS:T.RepeatWrapping,wrapT:T.RepeatWrapping,anisotropy:8});
+    const m=new T.ShaderMaterial({uniforms:{uLean:{value:new T.Vector2(...lean)},uFlat:{value:flat?1:0}},depthTest:false,vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:EROSION_GLSL});
+    const q=new T.Mesh(new T.PlaneGeometry(2,2),m),w=new T.Scene();q.frustumCulled=false;w.add(q);R.setRenderTarget(t);R.render(w,new T.Camera());R.setRenderTarget(null);m.dispose();return t};
+  U.uEro.value=carve([0,0],512,false).texture;U.uCliff.value=carve([0,1.2],512,false).texture;
+  // A small copy for the shape of the hills, so that the land and its shading agree.
+  const EN=128, TILE=80, ero=new Uint8Array(EN*EN*4);{const t=carve([0,0],EN,true);R.readRenderTargetPixels(t,0,0,EN,EN,ero);t.dispose()}
+  const eroded=(x,y)=>{x=((x/TILE%1)+1)%1*EN-.5;y=((y/TILE%1)+1)%1*EN-.5;const i=Math.floor(x),j=Math.floor(y),a=x-i,b=y-j,g=(p,q)=>ero[(((q+EN)%EN)*EN+(p+EN)%EN)*4]/255;
+    return mix(mix(g(i,j),g(i+1,j),a),mix(g(i,j+1),g(i+1,j+1),a),b)};
 
   /* ---------- light: the sky is an HDR picture that lights every surface, plus the sun ---------- */
   const skyMat=new T.ShaderMaterial({uniforms:U,side:T.BackSide,depthWrite:false,depthTest:false,
     vertexShader:'varying vec3 vD;void main(){vD=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader:'varying vec3 vD;'+SKY_GLSL+'void main(){gl_FragColor=vec4(sky(normalize(vD)),1.);}'});
   const sky=new T.Mesh(new T.SphereGeometry(400,32,20),skyMat);sky.renderOrder=-9;sky.frustumCulled=false;scene.add(sky);
-  const sun=new T.DirectionalLight(0xffffff,4);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.radius=5;sun.shadow.bias=-.0006;sun.shadow.normalBias=.05;
+  const sun=new T.DirectionalLight(0xffffff,4);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.radius=3.5;sun.shadow.bias=-.0006;sun.shadow.normalBias=.05;
   Object.assign(sun.shadow.camera,{left:-26,right:26,top:46,bottom:-20,near:1,far:150});scene.add(sun,sun.target);
   const fill=new T.HemisphereLight(0xffffff,0xffffff,.5);scene.add(fill);
   const pm=new T.PMREMGenerator(R), envs={};
@@ -89,15 +123,15 @@ export function create(canvas){
   }
 
   /* ---------- surfaces ---------- */
-  const N=512, coarse=noise(N,4,5,1), grain=noise(N,64,3,2), dunes=noise(N,8,4,3), ripple=new Float32Array(N*N);
+  const N=256, coarse=noise(N,4,5,1), grain=noise(N,64,2,2), dunes=noise(N,8,4,3), ripple=new Float32Array(N*N);
   for(let i=0;i<N*N;i++)ripple[i]=dunes[i]*.75+(Math.sin((Math.floor(i/N)/N*14+coarse[i]*2.6)*6.283)*.5+.5)*.22;
-  const asphalt=relief(grain,N,9,h=>.62+h*.4), sand=relief(ripple,N,13,h=>.8+h*.2), rockMap=relief(noise(N,6,6,5),N,16,h=>.7+h*.3), snowMap=relief(noise(N,16,4,6),N,4.2,h=>.45+h*.4);
+  const asphalt=relief(grain,N,5,h=>.62+h*.4), sand=relief(ripple,N,7,h=>.8+h*.2), rockMap=relief(noise(N,6,6,5),N,9,h=>.7+h*.3), snowMap=relief(noise(N,16,4,6),N,2.2,h=>.45+h*.4);
   U.uNoise.value=texture(N,(x,y,i)=>[coarse[i],dunes[i],grain[i]]);
   const std=(o,maps,scale=1)=>new T.MeshStandardMaterial({...o,...(maps?{normalMap:maps.normalMap,roughnessMap:maps.orm,aoMap:maps.orm,normalScale:new T.Vector2(scale,scale)}:{})});
   const patch=(m,vertex,fragment)=>{m.onBeforeCompile=s=>{Object.assign(s.uniforms,U);
     for(const[a,b]of vertex)s.vertexShader=s.vertexShader.replace(a,b);for(const[a,b]of fragment)s.fragmentShader=s.fragmentShader.replace(a,b)};
     m.customProgramCacheKey=()=>JSON.stringify([vertex,fragment]);return m};
-  const HEAD='#include <common>', DECL=HEAD+'\nuniform vec3 uSunV,uGlow;uniform float uHalf,uSnow,uTime;uniform sampler2D uNoise,uRefl;uniform vec2 uRes;';
+  const HEAD='#include <common>', DECL=HEAD+'\nuniform vec3 uSunV,uGlow;uniform float uHalf,uSnow,uTime;uniform sampler2D uNoise,uRefl,uEro;uniform vec2 uRes;';
   // Translucency: leaves, spines and snow let the low sun through when seen against it.
   const through=(m,amount)=>patch(m,[],[[HEAD,DECL],['#include <emissivemap_fragment>',`#include <emissivemap_fragment>
     {vec3 v=normalize(-vViewPosition);float t=pow(clamp(dot(v,uSunV)*.5+.5,0.,1.),6.);
@@ -126,18 +160,29 @@ export function create(canvas){
       outgoingLight=mix(outgoingLight,min(mirror,vec3(6.)),clamp(fres*mix(${snow?'.1':'.3'},1.15,wet),0.,.92));}
       #include <opaque_fragment>`]]);
   const roadMat=[lane(false),lane(true)];
-  const groundMat=[std({color:0xd98450},sand,1.1),through(std({color:0xf4f8ff},snowMap,1.2),.1)];
+  // The land: aRoad = position in the erosion map (metres) and signed distance beyond the road edge.
+  const hills=(snow,m)=>patch(m,[[HEAD,HEAD+'\nattribute vec3 aRoad;varying vec3 vRoad;varying float vUp;'],['#include <begin_vertex>','#include <begin_vertex>\nvRoad=aRoad;vUp=position.y;']],
+    [[HEAD,DECL+'\nvarying vec3 vRoad;varying float vUp;vec4 cut;float deep;'],
+     ['#include <map_fragment>',`cut=texture2D(uEro,vRoad.xy/${TILE}.);deep=smoothstep(3.,26.,abs(vRoad.z));
+      ${snow?`float bare=smoothstep(.5,.85,cut.w+.2*texture2D(uNoise,vRoad.xy/12.).g)*smoothstep(14.,34.,abs(vRoad.z));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.23,.26,.34),bare*.8);diffuseColor.rgb*=1.-.16*cut.w*deep;`
+      :`float band=texture2D(uNoise,vec2(.3,vUp*.11+cut.x*.05)).g;
+      diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.4,.12,.07),vec3(.85,.42,.2),smoothstep(.3,.62,band)),deep*.65);diffuseColor.rgb*=1.-.68*cut.w*deep;`}`],
+     ['#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+      normal=normalize(normal+(viewMatrix*vec4(-cut.y*sign(vRoad.z),0.,cut.z,0.)).xyz*deep*${snow?'.1':'.22'});`],
+     ['#include <emissivemap_fragment>',snow?'#include <emissivemap_fragment>\n{float t=pow(clamp(dot(normalize(-vViewPosition),uSunV)*.5+.5,0.,1.),6.);totalEmissiveRadiance+=diffuseColor.rgb*uGlow*t*.05;}':'#include <emissivemap_fragment>']]);
+  const groundMat=[hills(false,std({color:0xd98450},sand,1.1)),hills(true,std({color:0xf4f8ff},snowMap,1.2))];
 
   /* ---------- the ground: a road ribbon and rolling land on both sides, re-laid each frame ---------- */
   const grid=(rows,cols)=>{const g=new T.BufferGeometry(),n=rows*cols,ix=[];
     for(const[k,s]of[['position',3],['normal',3],['uv',2],['aRoad',3]])g.setAttribute(k,new T.BufferAttribute(new Float32Array(n*s),s).setUsage(T.DynamicDrawUsage));
     for(let r=0;r<rows-1;r++)for(let c=0;c<cols-1;c++){const a=r*cols+c;ix.push(a,a+1,a+cols,a+1,a+cols+1,a+cols)}
     g.setIndex(ix);return g};
-  const ROWS=112, STEP=70, land=[-150,-90,-56,-36,-24,-16,-11,-7.5,-5,-3,-1.4,0,1.4,3,5,7.5,11,16,24,36,56,90,150], LC=land.length;
+  const ROWS=112, STEP=70, land=[-150,-115,-90,-72,-58,-47,-38,-31,-25,-20,-15,-11,-7.5,-5,-3,-1.4,0,1.4,3,5,7.5,11,15,20,25,31,38,47,58,72,90,115,150], LC=land.length;
   const road=new T.Mesh(grid(ROWS,5),roadMat[0]), ground=new T.Mesh(grid(ROWS,LC),groundMat[0]);
   for(const m of[road,ground]){m.receiveShadow=true;m.frustumCulled=false;scene.add(m)}
   // Height of the land, from the distance beyond the road edge and the distance along, in metres.
-  const height=(beyond,along,side)=>beyond<=0?-.12:-.12+smooth(1,34,beyond)*(2.6+2.2*Math.sin(along*.021+side)+1.5*Math.sin(along*.053+beyond*.09+side*2)+smooth(30,150,beyond)*9)+smooth(.4,3,beyond)*.16*Math.sin(along*.31+side+beyond*.5);
+  const height=(beyond,along,side)=>beyond<=0?-.12:-.12+smooth(1,34,beyond)*(2.6+2.2*Math.sin(along*.021+side)+1.5*Math.sin(along*.053+beyond*.09+side*2)+smooth(30,150,beyond)*9)+smooth(5,46,beyond)*(eroded(beyond+side*20,along)-.34)*30+smooth(.4,3,beyond)*.16*Math.sin(along*.31+side+beyond*.5);
 
   /* ---------- things ---------- */
   const paint=(g,hex)=>{const c=new T.Color(hex),n=g.attributes.position.count,a=new Float32Array(n*3);for(let i=0;i<n;i++)c.toArray(a,i*3);g.setAttribute('color',new T.BufferAttribute(a,3));return g};
@@ -263,15 +308,14 @@ export function create(canvas){
   /* ---------- size and quality ---------- */
   let W=1,H=1,quality=1,slow=0,fast=0,mean=16,kind=-1,frames=0,warm=0;
   function size(w,h){
-    W=w;H=h;// As sharp as the screen itself (smoother than it on ordinary monitors), up to about 3.4 million pixels.
-    const k=Math.min(clamp(devicePixelRatio||1,1.5,3),Math.sqrt(3.4e6/(w*h)))*quality,x=Math.max(2,Math.round(w*k)),y=Math.max(2,Math.round(h*k));
-    R.setPixelRatio(1);R.setSize(x,y,false);main.samples=k>2.2?2:4;main.setSize(x,y);mirror.setSize(Math.ceil(x*.5),Math.ceil(y*.5));U.uRes.value.set(x,y);points.material.uniforms.uH.value=y*.5/Math.tan(FOV*Math.PI/360);
+    W=w;H=h;const k=Math.min(devicePixelRatio||1,2)*quality,x=Math.max(2,Math.round(w*k)),y=Math.max(2,Math.round(h*k));
+    R.setPixelRatio(1);R.setSize(x,y,false);main.setSize(x,y);mirror.setSize(Math.ceil(x*.4),Math.ceil(y*.4));U.uRes.value.set(x,y);points.material.uniforms.uH.value=y*.5/Math.tan(FOV*Math.PI/360);
   }
   const api={auto:true,tooSlow:false,size,render,groundX,project,dispose(){R.dispose()},get quality(){return quality}};
   // Fewer pixels when the phone cannot keep up; if even that fails, game.js goes back to the flat picture.
   function pace(ms){
     if(!api.auto||ms>2000||warm++<12)return;mean+=(ms-mean)*clamp(ms/500,.03,.3);  // over 2 s: the page was asleep
-    if(mean>27){fast=0;if((slow+=ms)>1200){slow=0;if(quality>.3){quality*=.8;size(W,H);mean=Math.min(mean,60)}else if(mean>45)api.tooSlow=true}}
+    if(mean>27){fast=0;if((slow+=ms)>1200){slow=0;if(quality>.42){quality*=.8;size(W,H);mean=Math.min(mean,60)}else if(mean>45)api.tooSlow=true}}
     else{slow=0;if(mean<17.6&&quality<.99&&++fast>900){fast=0;quality=Math.min(1,quality*1.12);size(W,H)}}
   }
   function season(snow){
@@ -310,7 +354,7 @@ export function create(canvas){
       for(let c=0;c<5;c++){const i=r*5+c,u=(c/2-1)*(half+.55);a.position.setXYZ(i,mid+u,0,z);a.normal.setXYZ(i,0,1,0);a.uv.setXY(i,u/2.5,(along-wrap)/2.5);a.aRoad.setXYZ(i,u,along-wrap,y/64-dash)}
       for(let c=0;c<LC;c++){const i=r*LC+c,o=land[c],side=o<0?0:3,far=Math.abs(o),x=o+(o?Math.sign(o)*half:0),h=height(far,along,side);
         const hx=(height(far+1,along,side)-h)*Math.sign(o||1),hz=height(far,along+1,side)-h,l=Math.hypot(hx,1,hz);
-        b.position.setXYZ(i,mid+x,h,z);b.normal.setXYZ(i,-hx/l,1/l,hz/l);b.uv.setXY(i,(s.roadX(y)*K+x)/6,(along-wrap)/6)}
+        b.position.setXYZ(i,mid+x,h,z);b.normal.setXYZ(i,-hx/l,1/l,hz/l);b.uv.setXY(i,(s.roadX(y)*K+x)/6,(along-wrap)/6);b.aRoad.setXYZ(i,far+side*20,along-wrap,o||.001)}
     }
     for(const g of[a,b])for(const k in g)g[k].needsUpdate=true;
 
