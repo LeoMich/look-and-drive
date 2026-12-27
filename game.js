@@ -41,7 +41,8 @@ const EYES=['Steer with my eyes',()=>startCamera('eyes')], FINGER=['Use a finger
 function menu(){leaveRace();mode='menu';dress();panel('Look and drive',ski()?'Look at where you want to go on the piste, and the skier goes there. Or steer with your voice: high goes left, low goes right.':'Look at where you want to go on the road, and the car goes there. Or steer with your voice: high goes left, low goes right.',[EYES,VOICE,FINGER,TOUCH,FRIENDS],'Picture and sound stay on your device. The first start with the camera downloads about 13 MB.')}
 function dress(){document.body.classList.toggle('ski',ski());for(const k of['car','ski'])$('s-'+k).setAttribute('aria-pressed',sport===k);cv.setAttribute('aria-label',ski()?'Ski piste seen from above':'Road seen from above')}
 for(const k of['car','ski'])$('s-'+k).onclick=()=>{sport=k;try{localStorage.setItem('finger-drive-sport',k)}catch{}if(race){sportTurn++;dress();put(card());lobby()}else menu()};
-function hud(){$('dist').textContent=Math.floor(car.y/10)+' m';$('best').textContent=(ski()?'':Math.round(car.v*.36)+' km/h')+(best?(ski()?'':', ')+'best '+best+' m':'')}
+let mile=0;
+function hud(){const m=Math.floor(car.y/5000);if(m>mile)$('dist').animate?.([{transform:'scale(1)'},{transform:'scale(1.28)'},{transform:'scale(1)'}],{duration:calm?0:420,easing:'ease-out'});mile=m;$('dist').textContent=Math.floor(car.y/10)+' m';$('best').textContent=(ski()?'':Math.round(car.v*.36)+' km/h')+(best?(ski()?'':', ')+'best '+best+' m':'')}
 function begin(){wake(race?readyUp:run)}
 const recal=()=>wake(calibrate), retune=()=>wake(tune);
 function run(){
@@ -380,7 +381,7 @@ function update(dt,now){
       if(o.fly){o.fly+=dt;o.x+=o.dir*520*dt;o.a+=o.dir*9*dt;continue}
       if(Math.abs(o.x-car.x)<38&&Math.abs(o.y-car.y)<CARL/2+9){if(!boost)return crash();smash(o)}
     }
-    for(const p of pads)if(!p.used&&Math.abs(p.x-car.x)<44&&Math.abs(p.y-car.y)<50){p.used=1;boost=3}
+    for(const p of pads)if(!p.used&&Math.abs(p.x-car.x)<44&&Math.abs(p.y-car.y)<50){p.used=1;boost=3;view?.kick(.4)}
     blocks=blocks.filter(o=>o.y>car.y-400);pads=pads.filter(o=>o.y>car.y-400);
     traffic=traffic.filter(o=>o.y>car.y-400);
     for(const s of scenery(car.y-60,car.y+60))if(Math.hypot(s.x-car.x,s.y-car.y)<s.r*.7+(ski()?11:CARW*.45))return crash();
@@ -415,9 +416,10 @@ function furnish(pace){
   }
 }
 function burst(x,y,n){for(let i=0;i<n;i++){const a=i/n*6.28;bits.push({x,y,vx:Math.cos(a)*(60+rnd(i)*160),vy:Math.sin(a)*(60+rnd(i+40)*160)+car.v*.6,t:.3+rnd(i+80)*.3,r:3+rnd(i+20)*6})}}
-function smash(o){o.fly=.001;o.dir=o.x<car.x?-1:1;burst(o.x,o.y,10)}
+function smash(o){view?.kick(.45);o.fly=.001;o.dir=o.x<car.x?-1:1;burst(o.x,o.y,10)}
 function follow(dt){const aim=car.x*.65+roadX(car.y+140)*.35;camX+=(aim-camX)*(1-Math.exp(-dt*7.5))}
 function crash(){
+  view?.kick(1);
   for(let i=0;i<18;i++){const a=i/18*6.28;bits.push({x:car.x,y:car.y+20,vx:Math.cos(a)*(60+rnd(i)*160),vy:Math.sin(a)*(60+rnd(i+40)*160),t:.4+rnd(i+80)*.4,r:4+rnd(i+20)*9})}
   over();
 }
@@ -560,7 +562,7 @@ let W=0,H=0,S=1,D=1;
 /* The 3D picture (scene.js). The flat one below shows until it is ready, and takes over again if it cannot run. */
 let view=null, lastCam=0, push=0, lastV=0;
 const canvas3=$('view');
-import(new URL('scene.js?v=5',LIB.replace(/vendor\/$/,'')).href).then(m=>{
+import(new URL('scene.js?v=6',LIB.replace(/vendor\/$/,'')).href).then(m=>{
   view=m.create(canvas3);view.size(W,H);canvas3.addEventListener('webglcontextlost',flatten);
 }).catch(e=>{console.warn('3D picture not available',e);flatten()});
 function flatten(){view=null;canvas3.hidden=true}
