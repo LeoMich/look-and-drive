@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Look and drive</title>
+<meta name="description" content="A small endless game, as a car on a winding desert road or a skier on a snowy piste, seen from above. The player steers by looking (eye tracking), by voice (a high note goes left, a low note goes right), by tilting a finger at the front camera, or by touch, dodging traffic or other skiers. The car keeps getting faster, with boost pads to drive over and obstacles to avoid. Several people can race live in multiplayer. A hands-free racing and skiing game for phones.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6a679">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="road" aria-label="Road seen from above"></canvas>
+<video id="video" playsinline muted autoplay></video>
+<canvas id="cam" width="208" height="208" hidden aria-label="Camera view with your finger marked"></canvas>
+<div id="hud" hidden>
+  <div><div id="dist">0 m</div><small id="best"></small></div>
+  <button id="pause" aria-label="Pause"><i></i></button>
+</div>
+<ul id="rank" hidden aria-label="Race order"></ul>
+<div id="msg" role="status" hidden><span></span></div>
+<section id="panel"><div>
+  <h1 id="title">Look and drive</h1>
+  <p id="text">Look at where you want to go on the road, and the car drives there.</p>
+  <div id="sport" role="group" aria-label="What to steer"><button id="s-car">Car</button><button id="s-ski">Ski</button></div>
+  <div id="entry" hidden><input id="code" maxlength="8" placeholder="Game code" aria-label="Game code" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+  <div id="friends" hidden>
+    <div class="row"><input id="nick" maxlength="12" placeholder="Your name" aria-label="Your name" autocomplete="off"><button id="invite" class="alt">Invite</button></div>
+    <p id="codeline">Game code: <b id="mycode"></b></p>
+    <ul id="who"></ul>
+  </div>
+  <div id="how"></div>
+  <div id="btns"></div>
+  <div id="bar" hidden><i></i></div>
+  <p id="note"></p>
+</div></section>
+
+<script src="net.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
