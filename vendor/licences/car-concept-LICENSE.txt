@@ -1,0 +1,7 @@
+models/car.bin is adapted from "Car Concept", glTF Sample Assets, Khronos Group
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
+(c) 2024 Darmstadt Graphics Group GmbH, by Eric Chadwick, from a public domain (CC0) model by Unity Fan.
+Licence: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/legalcode
+
+Changes: interior, logos, licence plate and textures removed; meshes merged, simplified in two levels of
+detail and repacked; new materials and colours, and a light bar at the rear.

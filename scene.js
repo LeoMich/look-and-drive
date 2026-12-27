@@ -141,8 +141,9 @@ export function create(canvas){
     {vec2 q=instanceMatrix[3].xz+uOrigin;float t=uTime*1.7+q.x*.35+q.y*.22,k=transformed.y*transformed.y*${w.toFixed(4)};transformed.x+=(sin(t)+.45*sin(t*2.7+q.x))*k;transformed.z+=cos(t*.8)*k*.5;}`]]:[];
   // Rim light: a thin bright edge that lifts a vehicle off the background.
   const rim=m=>patch(m,[],[[HEAD,DECL],['#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-    {float e=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);totalEmissiveRadiance+=(uGlow*.16+vec3(.05,.07,.12))*e*(.45+.55*clamp(normal.y+.2,0.,1.));}`],calmLight(1)]);
+    {float e=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);totalEmissiveRadiance+=(uGlow*.16+vec3(.05,.07,.12))*e*(.45+.55*clamp(normal.y+.2,0.,1.));}`],calmLight(1),SHARP]);
   const calmLight=max=>['#include <opaque_fragment>',`outgoingLight*=min(1.,${max.toFixed(2)}/max(max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b)),.001));\n#include <opaque_fragment>`];
+  const SHARP=['#include <dithering_fragment>','#include <dithering_fragment>\n#ifdef OPAQUE\ngl_FragColor.a=0.;\n#endif'];
   const CLOUD='diffuseColor.rgb*=mix(1.,.66,smoothstep(.5,.72,texture2D(uNoise,vec2(vRoad.y/120.,uTime/160.)).r));';
   const through=(m,amount,wind)=>patch(m,sway(wind),[[HEAD,DECL],['#include <emissivemap_fragment>',`#include <emissivemap_fragment>
     {vec3 v=normalize(-vViewPosition);float t=pow(clamp(dot(v,uSunV)*.5+.5,0.,1.),6.);
@@ -245,19 +246,41 @@ export function create(canvas){
   for(const x of[-.66,.66]){lamp.push(put(new T.BoxGeometry(.4,.14,.1),x,.76,-2.06));tail.push(put(new T.BoxGeometry(.46,.13,.1),x,.84,2.08))}
   tail.push(put(new T.BoxGeometry(.9,.04,.08),0,.84,2.09));
   const G={body,cabin,roof,tyre:join(tyre),lamp:join(lamp),tail:join(tail)};
-  const dark=rim(std({vertexColors:true,roughness:.55,metalness:.25})), glass=patch(std({color:0x0d1420,roughness:.06,metalness:.4,transparent:true,opacity:.86}),[],[calmLight(.35)]);
-  const lampMat=std({color:0x9c9078,emissive:0xfff0c8,emissiveIntensity:3}), tailMat=std({color:0xff2a1c,emissive:0xff1c0c,emissiveIntensity:4.5});
+  const dark=rim(std({vertexColors:true,roughness:.55,metalness:.25})), glass=patch(std({color:0x0d1420,roughness:.06,metalness:.4,transparent:true,opacity:.86}),[],[calmLight(.35),SHARP]);
+  const lampMat=patch(std({color:0x9c9078,emissive:0xfff0c8,emissiveIntensity:3}),[],[SHARP]), tailMat=patch(std({color:0xff2a1c,emissive:0xff1c0c,emissiveIntensity:4.5}),[],[SHARP]);
   // Skier, seen from behind, knees bent.
   const limb=(a,b,r)=>{const A=new T.Vector3(...a),B=new T.Vector3(...b),d=B.clone().sub(A),g=new T.CapsuleGeometry(r,d.length(),4,10);g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),d.normalize()));const m=A.add(B).multiplyScalar(.5);g.translate(m.x,m.y,m.z);return g};
   const S={jacket:join([limb([0,1.02,.12],[0,1.45,-.12],.24),limb([-.27,1.46,-.1],[-.5,1.1,-.22],.09),limb([.27,1.46,-.1],[.5,1.1,-.22],.09)]),
     gear:join([...[-1,1].flatMap(s=>[paint(limb([s*.14,.98,.12],[s*.2,.56,-.16],.12),0x20293c),paint(limb([s*.2,.56,-.16],[s*.2,.16,.06],.1),0x20293c),box(.17,.18,.36,s*.2,.13,0,0x11141c),box(.13,.035,1.9,s*.2,.03,-.1,0xffc23a),box(.13,.09,.16,s*.2,.07,-1.08,0xffc23a),paint(limb([s*.52,1.08,-.24],[s*.62,.12,.55],.016),0x9aa3b5)]),paint(put(new T.SphereGeometry(.19,18,14),0,1.8,-.2),0x15191f),box(.3,.1,.1,0,1.8,-.36,0xffc23a)])};
-  const paints=new Map(), paintFor=(hex,ghost,cloth)=>{const k=hex+ghost+cloth;if(!paints.has(k))paints.set(k,rim(std({color:hex,roughness:cloth?.8:.24,metalness:cloth?0:.45,transparent:ghost,opacity:ghost?.5:1})));return paints.get(k)};
-  const pools=[[],[]], used=[0,0];
-  function vehicle(snow){
-    const i=snow?1:0;let v=pools[i][used[i]++];if(v)return v;
+  const lit=m=>patch(m,[[HEAD,HEAD+'\nvarying vec3 vCar;'],['#include <begin_vertex>','#include <begin_vertex>\nvCar=position;']],[[HEAD,DECL+'\nvarying vec3 vCar;'],['#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+    float bar=0.;{float e=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);totalEmissiveRadiance+=(uGlow*.16+vec3(.05,.07,.12))*e*(.45+.55*clamp(normal.y+.2,0.,1.));
+    float w=fwidth(vCar.y)*.8+.002,y=abs(vCar.y-.665-.02*vCar.x*vCar.x);bar=step(1.45,vCar.z)*smoothstep(.84,.8,abs(vCar.x));float core=bar*smoothstep(.02+w,.02,y);bar*=smoothstep(.045+w,.045,y);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.01),bar);totalEmissiveRadiance=mix(totalEmissiveRadiance,vec3(3.2,.16,.07)*core,bar);}`],
+    ['#include <opaque_fragment>',`if(bar<.01)outgoingLight*=min(1.,1.05/max(max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b)),.001));\n#include <opaque_fragment>`],SHARP]);
+  const paints=new Map(), paintFor=(hex,ghost,cloth)=>{const k=hex+ghost+cloth;if(!paints.has(k))paints.set(k,(cloth?rim:lit)(cloth?std({color:hex,roughness:.8,transparent:ghost,opacity:ghost?.5:1}):new T.MeshPhysicalMaterial({color:hex,roughness:.34,metalness:.55,clearcoat:1,clearcoatRoughness:.04,envMapIntensity:1.25,transparent:ghost,opacity:ghost?.5:1})));return paints.get(k)};
+  // The real car: "Car Concept" (see vendor/licences), packed by part in two levels of detail. The simple one above stands in until it is here.
+  const pools=[[],[],[]], used=[0,0,0];let model=null;
+  const tint=std({color:0x080b12,roughness:.05,metalness:.6});patch(tint,[],[calmLight(.45),SHARP]);
+  const trim=patch(std({vertexColors:true,roughness:.32,metalness:.1}),[],[calmLight(.3),SHARP]);
+  const shade=new T.Mesh(new T.PlaneGeometry(3.1,5.4),new T.ShaderMaterial({transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,vertexShader:'varying vec2 v;void main(){v=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 v;void main(){vec2 q=max(abs(v)-vec2(.42,.55),0.)/vec2(.58,.45);gl_FragColor=vec4(.02,.01,.04,.78*pow(max(0.,1.-length(q)),1.8));}'}));
+  shade.rotation.x=-Math.PI/2;shade.position.y=.025;
+  fetch(new URL('models/car.bin',import.meta.url)).then(a=>{if(!a.ok)throw Error('car model '+a.status);return a.arrayBuffer()}).then(b=>{
+    const n=new DataView(b).getUint32(0,true),list=JSON.parse(new TextDecoder().decode(new Uint8Array(b,4,n))),lods=[{},{}];let at=4+n;
+    const take=(A,count)=>{const a=new A(b,at,count);at+=a.byteLength+(4-a.byteLength%4)%4;return a}; // blocks start on multiples of 4
+    for(const p of list){const g=new T.BufferGeometry(),q=take(Int16Array,p.v*3),ix=take(Uint16Array,p.i),nn=take(Int8Array,p.v*3),c=take(Uint8Array,p.v);
+      const P=new Float32Array(q.length),C=new Float32Array(p.v*3);for(let i=0;i<q.length;i++){P[i]=q[i]/8000;C[i]=(c[i/3|0]/255)**2.2}
+      g.setAttribute('position',new T.BufferAttribute(P,3));g.setAttribute('normal',new T.BufferAttribute(new Float32Array(nn).map(x=>x/127),3));g.setAttribute('color',new T.BufferAttribute(C,3));g.setAttribute('uv',new T.BufferAttribute(new Float32Array(p.v*2),2));g.setIndex(new T.BufferAttribute(new Uint16Array(ix),1));lods[p.lod][p.k]=g}
+    model=lods;for(const i of[0,2]){for(const v of pools[i])scene.remove(v);pools[i].length=used[i]=0}
+  }).catch(e=>console.warn('simple car kept',e));
+  function vehicle(snow,own){
+    const i=snow?1:own?2:0;let v=pools[i][used[i]++];if(v)return v;
     v=new T.Group();const add=(g,m)=>{const x=new T.Mesh(g,m);x.castShadow=x.receiveShadow=true;v.add(x);return x};
+    v.userData.wheels=[];
     if(snow){v.userData.paint=[add(S.jacket)];add(S.gear,dark)}
+    else if(model){const g=model[own?0:1];v.userData.paint=[add(g.paint)];add(g.trim,trim);add(g.glass,tint);add(g.lamp,lampMat);add(g.tail,tailMat);
+      for(const[x,z]of[[-.862,-1.097],[.862,-1.097],[-.862,1.367],[.862,1.367]]){const w=add(g.wheel,trim);w.position.set(x,.339,z);w.rotation.order='YXZ';v.userData.wheels.push(w)}}
     else{v.userData.paint=[add(G.body),add(G.roof)];add(G.cabin,glass);add(G.tyre,dark);add(G.lamp,lampMat);add(G.tail,tailMat)}
+    v.userData.cast=[...v.children];if(!snow)v.add(shade.clone());
     v.rotation.order='YXZ';scene.add(v);pools[i].push(v);return v;
   }
 
@@ -266,7 +289,7 @@ export function create(canvas){
   const board=new T.BoxGeometry(4,.62,.12);board.translate(0,.95,0);for(let i=0,u=board.attributes.uv;i<u.count;i++)u.setX(i,u.getX(i)*4);
   const cones=[];for(const x of[-1.4,0,1.4])cones.push(box(.72,.08,.72,x,.04,0,0xd84a12),...[[0,.3,.28,0xff6a1f],[.3,.52,.21,0xfff3e6],[.52,.95,.15,0xff6a1f]].map(([a,b,r,h])=>paint(put(new T.CylinderGeometry(Math.max(.04,r-(b-a)*.3),r,b-a,14),x,.06+(a+b)/2,0),h)));
   const block=[
-    [[board,std({map:stripes,roughness:.35})],[join([box(.12,1.2,.5,-1.5,.6,0,0x55505c),box(.12,1.2,.5,1.5,.6,0,0x55505c)]),dark],[join([put(new T.SphereGeometry(.15,12,10),-1.7,1.4,0),put(new T.SphereGeometry(.15,12,10),1.7,1.4,0)]),std({color:0xffa21a,emissive:0xff8a00,emissiveIntensity:5})]],
+    [[board,std({map:stripes,roughness:.35})],[join([box(.12,1.2,.5,-1.5,.6,0,0x55505c),box(.12,1.2,.5,1.5,.6,0,0x55505c)]),std({vertexColors:true,roughness:.55,metalness:.25})],[join([put(new T.SphereGeometry(.15,12,10),-1.7,1.4,0),put(new T.SphereGeometry(.15,12,10),1.7,1.4,0)]),std({color:0xffa21a,emissive:0xff8a00,emissiveIntensity:5})]],
     [[join(cones),std({vertexColors:true,roughness:.5})]],
     [[join([put(new T.BoxGeometry(1.7,1.5,1.5),-.85,.75,0,0,.2),put(new T.BoxGeometry(1.35,1.2,1.3),1,.6,.1,0,-.35),put(new T.BoxGeometry(1,.9,1),-.6,1.95,0,0,.6)]),std({map:wood,roughness:.8})]]];
   const blockPool=[[],[],[]], blockUsed=[0,0,0];
@@ -275,9 +298,9 @@ export function create(canvas){
     fragmentShader:'varying vec2 v;uniform float uTime;void main(){vec2 p=v*2.-1.;float e=smoothstep(1.,.86,max(abs(p.x),abs(p.y))),c=fract(v.y*3.+abs(p.x)*.55-uTime*1.6);float a=smoothstep(.0,.08,c)*smoothstep(.5,.42,c)*smoothstep(.82,.74,abs(p.x));gl_FragColor=vec4(mix(vec3(.0,.35,.34),vec3(3.4,2.5,.7),a),e*(.72+.28*a));}'});
   const pads=[];for(let i=0;i<4;i++){const m=new T.Mesh(new T.PlaneGeometry(4,5.4),padMat);m.rotation.order='YXZ';m.rotation.x=-Math.PI/2;m.visible=false;scene.add(m);pads.push(m)}
   // Boost: flames and a translucent bubble.
-  const flameMat=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,vertexShader:'varying vec2 v;uniform float uTime;void main(){v=uv;vec3 p=position;p.xz*=1.+.18*sin(uTime*50.+p.y*7.);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}',fragmentShader:'varying vec2 v;void main(){float t=v.y;gl_FragColor=vec4(mix(vec3(6.,3.4,1.),vec3(3.,.5,.1),t)*(1.-t),1.);}'});
+  const flameMat=new T.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,blending:T.AdditiveBlending,premultipliedAlpha:true,side:T.DoubleSide,vertexShader:'varying vec2 v;uniform float uTime;void main(){v=uv;vec3 p=position;p.xz*=1.+.18*sin(uTime*50.+p.y*7.);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}',fragmentShader:'varying vec2 v;void main(){float t=v.y;gl_FragColor=vec4(mix(vec3(6.,3.4,1.),vec3(3.,.5,.1),t)*(1.-t),0.);}'});
   const flame=new T.Group();for(const x of[-.5,.5]){const g=new T.ConeGeometry(.24,2.4,14,6,true);g.rotateX(Math.PI/2);g.translate(x,.52,3.2);flame.add(new T.Mesh(g,flameMat))}
-  const bubble=new T.Mesh(new T.SphereGeometry(2.9,32,20),new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,vertexShader:'varying float f;void main(){vec4 p=modelViewMatrix*vec4(position,1.);f=1.-abs(dot(normalize(p.xyz),normalize(normalMatrix*normal)));gl_Position=projectionMatrix*p;}',fragmentShader:'varying float f;void main(){gl_FragColor=vec4(vec3(.25,1.1,1.)*pow(f,3.)*.8,1.);}'}));
+  const bubble=new T.Mesh(new T.SphereGeometry(2.9,32,20),new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,premultipliedAlpha:true,vertexShader:'varying float f;void main(){vec4 p=modelViewMatrix*vec4(position,1.);f=1.-abs(dot(normalize(p.xyz),normalize(normalMatrix*normal)));gl_Position=projectionMatrix*p;}',fragmentShader:'varying float f;void main(){gl_FragColor=vec4(vec3(.25,1.1,1.)*pow(f,3.)*.8,0.);}'}));
   flame.add(bubble);scene.add(flame);
   // Ski tracks.
   const TR=90, track=new T.Mesh(new T.BufferGeometry(),new T.MeshStandardMaterial({color:0x9fb9dc,roughness:.7,transparent:true,opacity:.75,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}));
@@ -288,7 +311,7 @@ export function create(canvas){
   /* ---------- particles: dust, snow, spray, sparks ---------- */
   const PN=340, P=[], pg=new T.BufferGeometry();
   pg.setAttribute('position',new T.BufferAttribute(new Float32Array(PN*3),3));pg.setAttribute('tint',new T.BufferAttribute(new Float32Array(PN*4),4));pg.setAttribute('size',new T.BufferAttribute(new Float32Array(PN),1));
-  const points=new T.Points(pg,new T.ShaderMaterial({uniforms:{uH:{value:800}},transparent:true,depthWrite:false,
+  const points=new T.Points(pg,new T.ShaderMaterial({uniforms:{uH:{value:800}},transparent:true,blending:T.CustomBlending,blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.OneFactor,depthWrite:false,
     vertexShader:'attribute vec4 tint;attribute float size;varying vec4 c;uniform float uH;void main(){c=tint;vec4 p=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*p;gl_PointSize=clamp(size*uH/-p.z,1.,180.);}',
     fragmentShader:'varying vec4 c;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(c.rgb,c.a*smoothstep(1.,.1,d));}'}));
   points.frustumCulled=false;points.renderOrder=5;scene.add(points);
@@ -299,24 +322,25 @@ export function create(canvas){
   const opts={type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter};
   const main=new T.WebGLRenderTarget(4,4,{...opts,samples:4,depthTexture:new T.DepthTexture(4,4,T.UnsignedIntType)});
   const mirror=new T.WebGLRenderTarget(4,4,opts);U.uRefl.value=mirror.texture;
-  const F={tC:{value:main.texture},tD:{value:main.depthTexture},uRes:U.uRes,uP:{value:new T.Matrix4()},uPi:{value:new T.Matrix4()},uSunS:{value:new T.Vector3()},uSunV:U.uSunV,uMove:{value:new T.Vector3()},uCar:{value:new T.Vector4()},uSnow:U.uSnow,uTime:U.uTime,uDusk:U.uDusk,uRush:{value:0},uBoost:{value:0}};
+  const F={tC:{value:main.texture},tD:{value:main.depthTexture},uRes:U.uRes,uP:{value:new T.Matrix4()},uPi:{value:new T.Matrix4()},uSunS:{value:new T.Vector3()},uSunV:U.uSunV,uMove:{value:new T.Vector3()},uCar:{value:new T.Vector4()},uSnow:U.uSnow,uTime:U.uTime,uDusk:U.uDusk,uRush:{value:0},uLite:{value:0},uBoost:{value:0}};
   const finish=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms:F,depthTest:false,depthWrite:false,vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:`
-  varying vec2 v;uniform sampler2D tC,tD;uniform vec2 uRes;uniform mat4 uP,uPi;uniform vec3 uSunS,uSunV,uMove;uniform vec4 uCar;uniform float uSnow,uTime,uBoost,uDusk,uRush;
+  varying vec2 v;uniform sampler2D tC,tD;uniform vec2 uRes;uniform mat4 uP,uPi;uniform vec3 uSunS,uSunV,uMove;uniform vec4 uCar;uniform float uSnow,uTime,uBoost,uDusk,uRush,uLite;
   vec3 at(vec2 u,float d){vec4 p=uPi*vec4(vec3(u,d)*2.-1.,1.);return p.xyz/p.w;}
   void main(){
     float d=texture2D(tD,v).r,far=step(.99999,d);vec3 p=at(v,d);
     float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
     // Motion blur, along the path each point took; the player's own vehicle stays sharp.
-    vec4 q=uP*vec4(p-uMove,1.);vec2 mv=(v-(q.xy/q.w*.5+.5))*(1.-far);mv*=min(1.,.05/max(length(mv),1e-4));
-    vec2 e=(v-uCar.xy)/uCar.zw;mv*=smoothstep(.75,1.5,length(e));
+    vec4 q=uP*vec4(p-uMove,1.);vec2 mv=(v-(q.xy/q.w*.5+.5))*(1.-far);mv*=.6*min(1.,.045/max(length(mv),1e-4));
+    vec2 e=(v-uCar.xy)/uCar.zw;mv*=smoothstep(.35,1.1,length(e));
+    float keep=clamp(texture2D(tC,v).a,0.,1.);
     // At high speed the blur also splits colours a little and pulls outwards at the edges, like a lens under strain.
-    vec2 out_=(v-.5);mv+=out_*dot(out_,out_)*.07*uRush*smoothstep(.75,1.5,length(e));
-    vec3 c=vec3(0.);for(int i=0;i<7;i++){float t=(float(i)+.5)/7.;c+=min(texture2D(tC,v+mv*((float(i)+j)/7.-.5)).rgb,vec3(30.))*mix(vec3(1.),vec3(2.*t,1.,2.-2.*t),uRush*.55);}c/=7.;
+    vec2 out_=(v-.5);mv+=out_*dot(out_,out_)*.035*uRush*smoothstep(.75,1.5,length(e));mv*=keep;
+    vec3 c=vec3(0.),sum=vec3(0.);for(int i=0;i<7;i++){float t=(float(i)+.5)/7.;vec4 k=texture2D(tC,v+mv*((float(i)+j)/7.-.5));vec3 g=mix(vec3(1.),vec3(2.*t,1.,2.-2.*t),uRush*.25)*(keep>.5?clamp(k.a,.001,1.):1.);c+=min(k.rgb,vec3(30.))*g;sum+=g;}c/=sum; // vehicles do not smear into the ground
     // Sharpening, where the picture is not blurred by movement.
     {vec2 q1=1./uRes;vec3 e1=texture2D(tC,v+vec2(q1.x,0.)).rgb,e2=texture2D(tC,v-vec2(q1.x,0.)).rgb,e3=texture2D(tC,v+vec2(0.,q1.y)).rgb,e4=texture2D(tC,v-vec2(0.,q1.y)).rgb;
     vec3 lo=min(c,min(min(e1,e2),min(e3,e4))),hi=max(c,max(max(e1,e2),max(e3,e4)));c=clamp(c+(c-(e1+e2+e3+e4)*.25)*.35*smoothstep(.012,.0,length(mv)),lo,hi);}
     // Ambient occlusion: how much nearby surfaces close in on this point.
-    if(far<.5&&-p.z<70.){
+    if(uLite<.5&&far<.5&&-p.z<70.){
       vec2 t=1./uRes;vec3 a1=at(v+vec2(t.x,0.),texture2D(tD,v+vec2(t.x,0.)).r)-p,a2=p-at(v-vec2(t.x,0.),texture2D(tD,v-vec2(t.x,0.)).r),b1=at(v+vec2(0.,t.y),texture2D(tD,v+vec2(0.,t.y)).r)-p,b2=p-at(v-vec2(0.,t.y),texture2D(tD,v-vec2(0.,t.y)).r);
       vec3 n=normalize(cross(abs(a1.z)<abs(a2.z)?a1:a2,abs(b1.z)<abs(b2.z)?b1:b2));float o=0.,r=1.1*uP[1][1]*.5/-p.z;
       for(int i=0;i<9;i++){float f=(float(i)+j)/9.,a=(float(i)+j)*2.4;vec2 u=v+vec2(cos(a)*uRes.y/uRes.x,sin(a))*r*f;vec3 w=at(u,texture2D(tD,u).r)-p;float l=dot(w,w);o+=max(0.,dot(w,n)-.03-.0025*-p.z)/(l+.12)*step(l,3.2);}
@@ -344,11 +368,18 @@ export function create(canvas){
     R.setPixelRatio(1);R.setSize(x,y,false);main.setSize(x,y);mirror.setSize(Math.ceil(x*.4),Math.ceil(y*.4));U.uRes.value.set(x,y);points.material.uniforms.uH.value=y*.5/Math.tan(FOV*Math.PI/360);
   }
   const api={auto:true,tooSlow:false,size,render,kick,groundX,project,dispose(){R.dispose()},get quality(){return quality}};
+  // First lighter effects, then fewer pixels, never below 60%.
+  const LEVELS=[[1,0],[1,1],[.85,1],[.72,1],[.6,1]];let step=0,base=0,before=0,since=0,hold=0,fails=0;
+  const level=()=>{const q=quality;[quality,F.uLite.value]=LEVELS[step];if(q!==quality)size(W,H)};
   // Fewer pixels when the phone cannot keep up; if even that fails, game.js goes back to the flat picture.
   function pace(ms){
     if(!api.auto||ms>2000||warm++<12)return;mean+=(ms-mean)*clamp(ms/500,.03,.3);  // over 2 s: the page was asleep
-    if(mean>27){fast=0;if((slow+=ms)>1200){slow=0;if(quality>.42){quality*=.8;size(W,H);mean=Math.min(mean,60)}else if(mean>45)api.tooSlow=true}}
-    else{slow=0;if(mean<17.6&&quality<.99&&++fast>900){fast=0;quality=Math.min(1,quality*1.12);size(W,H)}}
+    since+=ms;hold-=ms;
+    if(before){if(since<1800)return;
+      // Did that help? If not, drawing is not what is slow (following the eyes may be): give the sharpness back.
+      if(mean>before*.93){if(step===1){step=2;since=0;level();return}step=base;level();hold=15000;fails++}else fails=0;before=0;slow=0;return}
+    if(mean>27){fast=0;if((slow+=ms)>1200&&(hold<=0||mean>70)){slow=0;if(step<LEVELS.length-1&&fails<3){before=mean;base=step;since=0;step++;level()}else if(mean>70)api.tooSlow=true}}
+    else{slow=0;if(mean<17.6&&step&&++fast>900){fast=0;step--;level()}}
   }
   function season(snow){
     kind=snow;U.uSnow.value=snow;
@@ -420,12 +451,13 @@ export function create(canvas){
     for(const[m,k]of[[mark,'mark'],[pole,'pole'],[wire,'wire'],[cactus,'cactus'],[rock,'rock'],[pine,'pine'],[grass,'grass'],[post,'post'],[cap,'cap']]){m.count=n[k];m.visible=n[k]>0;m.instanceMatrix.needsUpdate=true}
 
     // vehicles
-    used[0]=used[1]=0;
-    const place=(o,colour,ghost,own)=>{const g=vehicle(snow),m=paintFor(colour,ghost,!!snow);for(const p of g.userData.paint)p.material=m;
+    used.fill(0);
+    const place=(o,colour,ghost,own)=>{const g=vehicle(snow,own),m=paintFor(colour,ghost,!!snow);for(const p of g.userData.paint)p.material=m;
       const f=o.fly||0;g.visible=true;g.position.set(X(o.x),f*7*(1-f*.6)+(own&&!snow?Math.sin(U.uTime.value*37)*.008*Math.min(1,s.car.v/300):0),Z(o.y));
-      g.rotation.set(f*5+(own&&!snow?-s.push*.045:0),-o.a,own?(snow?-s.steer*.42:s.steer*.085):f*3);for(const x of g.children)x.castShadow=!ghost;return g};
+      g.rotation.set(f*5+(own&&!snow?-s.push*.045:0),-o.a,own?(snow?-s.steer*.42:s.steer*.085):f*3);for(const x of g.userData.cast)x.castShadow=!ghost;
+      g.userData.wheels.forEach((w,i)=>{const right=i%2,spin=(o.y*K/.339)%6.2832;w.rotation.set(right?spin:-spin,(right?Math.PI:0)-(i<2&&own?s.steer*.38:0),0)});return g};
     place(s.car,s.colour,false,true);for(const o of s.traffic)if(o.x!==undefined)place(o,o.colour,false,false);for(const o of s.ghosts)place(o,o.colour,true,false);
-    for(const i of[0,1])for(let k=used[i];k<pools[i].length;k++)pools[i][k].visible=false;
+    for(const i of[0,1,2])for(let k=used[i];k<pools[i].length;k++)pools[i][k].visible=false;
     blockUsed.fill(0);for(const o of s.blocks){const g=obstacle(o.kind),f=o.fly||0;g.position.set(X(o.x),f*7*(1-f*.6),Z(o.y));g.rotation.set(f*6,-o.a,f*4);g.visible=true}
     for(let k=0;k<3;k++)for(let i=blockUsed[k];i<blockPool[k].length;i++)blockPool[k][i].visible=false;
     pads.forEach((m,i)=>{const p=s.pads[i];m.visible=!!p&&!p.used;if(p){m.position.set(X(p.x),.03,Z(p.y));m.rotation.y=-p.a}});
@@ -437,7 +469,7 @@ export function create(canvas){
     const v=s.car.v,go=s.moving;
     if(go&&v>40){const c=Math.cos(s.car.a),q=Math.sin(s.car.a),many_=(s.off>0?4:snow?1+Math.abs(s.steer)*4:.7)*dt*60;
       for(let i=0;i<many_+rnd(frames)-.5;i++){const e=rnd(frames*3+i)<.5?-1:1,r=rnd(frames+i*7),w=snow?3:13;
-        emit(s.car.x+c*e*w-q*(snow?20:28),s.car.y-q*e*w-c*(snow?20:28),.05,(r-.5)*50-(snow?s.steer*90:0),v*.35,(.6+r*1.6)*(snow?1+Math.abs(s.steer)*1.4:1),.5+r*.6,snow?.2+r*.3:s.off>0?.7+r*.9:.4+r*.5,snow?[1.25,1.35,1.55]:[1.35,.78,.48],s.off>0?.4:snow?.12+Math.abs(s.steer)*.4:.13)}}
+        emit(s.car.x+c*e*w-q*(snow?20:28),s.car.y-q*e*w-c*(snow?20:28),.05,(r-.5)*50-(snow?s.steer*90:0),v*.35,(.6+r*1.6)*(snow?1+Math.abs(s.steer)*1.4:1),.5+r*.6,snow?.2+r*.3:s.off>0?.7+r*.9:.4+r*.5,snow?[1.25,1.35,1.55]:[1.35,.78,.48],s.off>0?.4:snow?.12+Math.abs(s.steer)*.4:.06)}}
     const pa=pg.attributes;let c=0;
     const dot=(x,y,z,size,r,g,b,al)=>{if(c>=PN)return;pa.position.setXYZ(c,x,y,z);pa.tint.setXYZW(c,r,g,b,al);pa.size.setX(c,size);c++};
     for(let i=P.length-1;i>=0;i--){const p=P[i];p.t-=dt;if(p.t<=0){P.splice(i,1);continue}p.x+=p.vx*dt;p.y+=p.vy*dt;p.h=Math.max(.03,p.h+p.vh*dt);p.vh-=1.6*dt;const k=p.t/p.life;dot(X(p.x),p.h,Z(p.y),p.size*(1.6-k*.6),...p.rgb,p.a*k)}

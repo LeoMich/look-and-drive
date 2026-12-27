@@ -19,6 +19,7 @@ Puis ouvrir http://localhost:8000. Sur un téléphone, la caméra et le micro ex
 - `index.html`, `style.css`, `game.js` : la page et le jeu
 - `scene.js` : l'image 3D (Three.js) ; si le téléphone est trop lent, le jeu baisse la définition, puis revient à l'image 2D
 - `net.js` : les parties privées entre téléphones
+- `models/car.bin` : la voiture, adaptée de « Car Concept » (Khronos Group / Darmstadt Graphics Group, par Eric Chadwick, licence CC BY 4.0)
 - `vendor/` : les bibliothèques et modèles hébergés avec le jeu ; leurs licences sont dans `vendor/licences/`
   - MediaPipe Tasks Vision 0.10.14 et ses modèles Hand Landmarker et Face Landmarker (Google, Apache 2.0)
   - PeerJS 1.5.4 (MIT)
