@@ -29,7 +29,7 @@ function texture(size,fill,colour){
   const d=new Uint8Array(size*size*4);
   for(let i=0;i<size*size;i++){const p=fill(i%size,Math.floor(i/size),i);for(let k=0;k<4;k++)d[i*4+k]=clamp((p[k]??1)*255,0,255)}
   const t=new T.DataTexture(d,size,size);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;
-  t.generateMipmaps=true;t.anisotropy=8;if(colour)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;
+  t.generateMipmaps=true;t.anisotropy=16;if(colour)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;
 }
 // Relief map (normals) and a combined map: red = ambient occlusion in the hollows, green = roughness.
 function relief(h,size,strength,rough){
@@ -79,7 +79,7 @@ export function create(canvas){
     vertexShader:'varying vec3 vD;void main(){vD=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader:'varying vec3 vD;'+SKY_GLSL+'void main(){gl_FragColor=vec4(sky(normalize(vD)),1.);}'});
   const sky=new T.Mesh(new T.SphereGeometry(400,32,20),skyMat);sky.renderOrder=-9;sky.frustumCulled=false;scene.add(sky);
-  const sun=new T.DirectionalLight(0xffffff,4);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.radius=3.5;sun.shadow.bias=-.0006;sun.shadow.normalBias=.05;
+  const sun=new T.DirectionalLight(0xffffff,4);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.radius=5;sun.shadow.bias=-.0006;sun.shadow.normalBias=.05;
   Object.assign(sun.shadow.camera,{left:-26,right:26,top:46,bottom:-20,near:1,far:150});scene.add(sun,sun.target);
   const fill=new T.HemisphereLight(0xffffff,0xffffff,.5);scene.add(fill);
   const pm=new T.PMREMGenerator(R), envs={};
@@ -89,9 +89,9 @@ export function create(canvas){
   }
 
   /* ---------- surfaces ---------- */
-  const N=256, coarse=noise(N,4,5,1), grain=noise(N,64,2,2), dunes=noise(N,8,4,3), ripple=new Float32Array(N*N);
+  const N=512, coarse=noise(N,4,5,1), grain=noise(N,64,3,2), dunes=noise(N,8,4,3), ripple=new Float32Array(N*N);
   for(let i=0;i<N*N;i++)ripple[i]=dunes[i]*.75+(Math.sin((Math.floor(i/N)/N*14+coarse[i]*2.6)*6.283)*.5+.5)*.22;
-  const asphalt=relief(grain,N,5,h=>.62+h*.4), sand=relief(ripple,N,7,h=>.8+h*.2), rockMap=relief(noise(N,6,6,5),N,9,h=>.7+h*.3), snowMap=relief(noise(N,16,4,6),N,2.2,h=>.45+h*.4);
+  const asphalt=relief(grain,N,9,h=>.62+h*.4), sand=relief(ripple,N,13,h=>.8+h*.2), rockMap=relief(noise(N,6,6,5),N,16,h=>.7+h*.3), snowMap=relief(noise(N,16,4,6),N,4.2,h=>.45+h*.4);
   U.uNoise.value=texture(N,(x,y,i)=>[coarse[i],dunes[i],grain[i]]);
   const std=(o,maps,scale=1)=>new T.MeshStandardMaterial({...o,...(maps?{normalMap:maps.normalMap,roughnessMap:maps.orm,aoMap:maps.orm,normalScale:new T.Vector2(scale,scale)}:{})});
   const patch=(m,vertex,fragment)=>{m.onBeforeCompile=s=>{Object.assign(s.uniforms,U);
@@ -263,14 +263,15 @@ export function create(canvas){
   /* ---------- size and quality ---------- */
   let W=1,H=1,quality=1,slow=0,fast=0,mean=16,kind=-1,frames=0,warm=0;
   function size(w,h){
-    W=w;H=h;const k=Math.min(devicePixelRatio||1,2)*quality,x=Math.max(2,Math.round(w*k)),y=Math.max(2,Math.round(h*k));
-    R.setPixelRatio(1);R.setSize(x,y,false);main.setSize(x,y);mirror.setSize(Math.ceil(x*.4),Math.ceil(y*.4));U.uRes.value.set(x,y);points.material.uniforms.uH.value=y*.5/Math.tan(FOV*Math.PI/360);
+    W=w;H=h;// As sharp as the screen itself (smoother than it on ordinary monitors), up to about 3.4 million pixels.
+    const k=Math.min(clamp(devicePixelRatio||1,1.5,3),Math.sqrt(3.4e6/(w*h)))*quality,x=Math.max(2,Math.round(w*k)),y=Math.max(2,Math.round(h*k));
+    R.setPixelRatio(1);R.setSize(x,y,false);main.samples=k>2.2?2:4;main.setSize(x,y);mirror.setSize(Math.ceil(x*.5),Math.ceil(y*.5));U.uRes.value.set(x,y);points.material.uniforms.uH.value=y*.5/Math.tan(FOV*Math.PI/360);
   }
   const api={auto:true,tooSlow:false,size,render,groundX,project,dispose(){R.dispose()},get quality(){return quality}};
   // Fewer pixels when the phone cannot keep up; if even that fails, game.js goes back to the flat picture.
   function pace(ms){
     if(!api.auto||ms>2000||warm++<12)return;mean+=(ms-mean)*clamp(ms/500,.03,.3);  // over 2 s: the page was asleep
-    if(mean>27){fast=0;if((slow+=ms)>1200){slow=0;if(quality>.42){quality*=.8;size(W,H);mean=Math.min(mean,60)}else if(mean>45)api.tooSlow=true}}
+    if(mean>27){fast=0;if((slow+=ms)>1200){slow=0;if(quality>.3){quality*=.8;size(W,H);mean=Math.min(mean,60)}else if(mean>45)api.tooSlow=true}}
     else{slow=0;if(mean<17.6&&quality<.99&&++fast>900){fast=0;quality=Math.min(1,quality*1.12);size(W,H)}}
   }
   function season(snow){
