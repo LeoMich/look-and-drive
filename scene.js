@@ -157,7 +157,9 @@ export function create(canvas){
       {vec2 q=gl_FragCoord.xy/uRes;q.y=1.-q.y;vec2 bend=(normal.xy-flat_.xy)*.22;
       float look=clamp(dot(normalize(vViewPosition),flat_),0.,1.),fres=.05+.95*pow(1.-look,3.6),rough=mix(.75,.05,wet);
       vec3 mirror=textureLod(uRefl,clamp(q+bend,.002,.998),rough*5.).rgb;
-      outgoingLight=mix(outgoingLight,min(mirror,vec3(6.)),clamp(fres*mix(${snow?'.1':'.3'},1.15,wet),0.,.92));}
+      // Sun glare on the surface is held back, keeping its colour, so that the road stays easy to read.
+      mirror*=min(1.,${snow?'1.5':'.95'}/max(max(mirror.r,mirror.g),.001));outgoingLight*=min(1.,${snow?'1.6':'.8'}/max(max(outgoingLight.r,outgoingLight.g),.001));
+      outgoingLight=mix(outgoingLight,mirror,clamp(fres*mix(${snow?'.1':'.22'},1.,wet),0.,.85));}
       #include <opaque_fragment>`]]);
   const roadMat=[lane(false),lane(true)];
   // The land: aRoad = position in the erosion map (metres) and signed distance beyond the road edge.
